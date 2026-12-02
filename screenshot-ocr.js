@@ -99,8 +99,7 @@ function imageOcrThreshold(source,threshold,invert=false){
   ctx.putImageData(pixels,0,0);return canvas;
 }
 function imageOcrResolve(rawName,preview){
-  let catalog=getOcrCatalog(),key=ocrNameKey(rawName),exact=catalog.exact.get(key)||'',family=catalog.families.get(key)||[],ambiguous=family.length>1;
-  return{rawName,name:ambiguous?'':exact,options:ambiguous?family:[],issue:ambiguous?'姿・シーズンを選択':'名前を確認',preview};
+  return{...resolveOcrPokemon(rawName),preview};
 }
 function imageOcrHasTypeBadge(img,lineY){
   let w=img.naturalWidth,h=img.naturalHeight,scale=Math.round(w*.69)/1400,y=Math.round(h*.13)+lineY*scale;
