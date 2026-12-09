@@ -3,7 +3,7 @@ let imageOcrBatch=null,imageOcrWorker=null,imageOcrRun=0,imageOcrRuntime=null;
 let powerReaderPromise=null;
 function imageOcrLoadPowerReader(){
   if(!powerReaderPromise)powerReaderPromise=new Promise((resolve,reject)=>{
-    let script=document.createElement('script');script.src=new URL('../power-ocr.js?v=20261209',imageOcrAssets).href;
+    let script=document.createElement('script');script.src=new URL('../power-ocr.js?v=20261209-date2',imageOcrAssets).href;
     script.onload=resolve;script.onerror=()=>{powerReaderPromise=null;script.remove();reject(Error('ねむけパワーの読み取りを準備できませんでした。'))};document.head.append(script);
   });return powerReaderPromise;
 }
@@ -26,14 +26,21 @@ function imageOcrCreateDialog(){
   dialog=document.createElement('dialog');dialog.id='imageOcrDialog';
   dialog.innerHTML='<form class="card grid"><h2>スクショ読み取りの確認</h2><p class="small" id="imageOcrTarget"></p><p class="small" id="imageOcrProgress" role="status" aria-live="polite"></p><div class="row wrap"><span class="pill" id="imageOcrSummary"></span></div><p class="small image-ocr-error" id="imageOcrWarning"></p><div id="imageOcrGroups"></div><datalist id="imageOcrNames"></datalist><div class="row wrap image-ocr-footer"><button type="button" class="primary" id="imageOcrApply" disabled>このリサーチに追加</button><button type="button" id="imageOcrClose">閉じる</button></div></form>';
   dialog.querySelector('#imageOcrGroups').insertAdjacentHTML('beforebegin','<div class="grid"><label>このリサーチのねむけパワー<input id="imageOcrPower" inputmode="numeric" placeholder="未読取"></label><p class="small muted" id="imageOcrPowerSources"></p><label class="row"><input id="imageOcrPowerSkip" type="checkbox" style="width:auto;min-height:auto">ねむけパワーは登録しない</label><label class="row hidden" id="imageOcrPowerReplaceLabel"><input id="imageOcrPowerReplace" type="checkbox" style="width:auto;min-height:auto">登録済みのねむけパワーを変更する</label></div>');
+  dialog.querySelector('#imageOcrTarget').insertAdjacentHTML('afterend','<div class="grid"><label>登録日<input id="imageOcrDate" type="date"></label><label>登録先イベント<select id="imageOcrEvent"></select></label></div>');
   dialog.addEventListener('submit',ev=>ev.preventDefault());
   dialog.addEventListener('cancel',ev=>{ev.preventDefault();imageOcrClose()});
   dialog.addEventListener('close',()=>{if(!dialog.open&&imageOcrBatch)imageOcrDispose()});
   dialog.addEventListener('input',ev=>{
     if(imageOcrBatch&&ev.target.id==='imageOcrPower'){imageOcrBatch.powerManual=ev.target.value;document.getElementById('imageOcrPowerReplace').checked=false}
+    if(imageOcrBatch&&ev.target.id==='imageOcrDate'){imageOcrBatch.dateManual=true;imageOcrBatch.registrationDate=ev.target.value;imageOcrBatch.registrationEvent='';document.getElementById('imageOcrPowerReplace').checked=false}
+    if(imageOcrBatch&&ev.target.id==='imageOcrEvent'){imageOcrBatch.registrationEvent=ev.target.value;document.getElementById('imageOcrPowerReplace').checked=false}
     imageOcrSync();
   });
-  dialog.addEventListener('change',()=>imageOcrSync());
+  dialog.addEventListener('change',ev=>{
+    if(imageOcrBatch&&ev.target.id==='imageOcrDate'){imageOcrBatch.dateManual=true;imageOcrBatch.registrationDate=ev.target.value;imageOcrBatch.registrationEvent=''}
+    if(imageOcrBatch&&ev.target.id==='imageOcrEvent')imageOcrBatch.registrationEvent=ev.target.value;
+    imageOcrSync();
+  });
   dialog.addEventListener('click',ev=>{
     let button=ev.target.closest('button');if(!button)return;
     if(button.id==='imageOcrClose'){imageOcrClose();return}
@@ -52,8 +59,28 @@ function imageOcrCreateDialog(){
   document.body.append(dialog);return dialog;
 }
 function imageOcrTargetText(){
-  let target=imageOcrBatch?.target,e=state.events.find(e=>e.id===target?.eventId);
-  return e&&target?e.name+' / '+target.date+' / '+(target.research+1)+'回目':'';
+  let d=imageOcrDestination();
+  return d.event?d.event.name+' / '+d.date+' / '+(d.research+1)+'回目':'登録先未選択';
+}
+function imageOcrDestination(){
+  let batch=imageOcrBatch;if(!batch)return{};
+  let date=batch.registrationDate||batch.target.date,eventId=batch.registrationEvent??batch.target.eventId;
+  let event=state.events.find(e=>e.id===eventId),day=event?.days.find(d=>d.date===date);
+  return{event:day?event:null,day,date,research:batch.target.research};
+}
+function imageOcrRegistration(){
+  let b=imageOcrBatch,dates=[...new Set(b.groups.map(g=>g.date).filter(Boolean))];
+  if(!b.dateManual)b.registrationDate=dates.length===1?dates[0]:b.target.date;
+  const date=b.registrationDate,matches=state.events.filter(e=>e.days?.some(d=>d.date===date));
+  if(b.registrationEvent===undefined||!matches.some(e=>e.id===b.registrationEvent)){
+    b.registrationEvent=matches.some(e=>e.id===b.target.eventId)?b.target.eventId:matches.length===1?matches[0].id:'';
+  }
+  const dateInput=document.getElementById('imageOcrDate');if(document.activeElement!==dateInput)dateInput.value=date||'';dateInput.disabled=b.running;
+  const select=document.getElementById('imageOcrEvent');select.innerHTML='<option value="">登録先を選択</option>'+matches.map(e=>'<option value="'+esc(e.id)+'" '+(e.id===b.registrationEvent?'selected':'')+'>'+esc(e.name+' / '+e.island)+'</option>').join('');select.disabled=b.running;
+  const values=[...new Set(b.groups.flatMap(g=>g.powerCandidates||[g.drowsyPower]).filter(Number.isFinite))];
+  const key=b.registrationEvent+'|'+date+'|'+(b.powerManual??values.join(','));
+  if(b.replaceKey!==undefined&&b.replaceKey!==key)document.getElementById('imageOcrPowerReplace').checked=false;
+  b.replaceKey=key;
 }
 function imageOcrRender(){
   let batch=imageOcrBatch;if(!batch)return;
@@ -64,12 +91,13 @@ function imageOcrRender(){
       let field=entry.options.length?'<select data-image-name="'+group.id+'-'+i+'" aria-label="画像'+(gi+1)+'・'+(i+1)+'匹目の姿"'+disabled+'><option value="">選択してください</option>'+entry.options.map(n=>'<option value="'+esc(n)+'" '+(entry.name===n?'selected':'')+'>'+esc(n)+'</option>').join('')+'</select>':'<input list="imageOcrNames" data-image-name="'+group.id+'-'+i+'" value="'+esc(entry.name)+'" placeholder="'+esc(entry.rawName)+'" aria-label="画像'+(gi+1)+'・'+(i+1)+'匹目の名前"'+disabled+'>';
       return '<div class="image-ocr-entry"><div class="between wrap"><strong>'+(i+1)+'匹目</strong><div class="image-ocr-tools"><button type="button" class="icon" data-group="'+group.id+'" data-index="'+(i+1)+'" data-insert title="この後に1匹追加" aria-label="この後に1匹追加"'+disabled+'>＋</button><button type="button" class="icon danger" data-group="'+group.id+'" data-index="'+i+'" data-remove-entry title="候補を削除" aria-label="候補を削除"'+disabled+'>×</button></div></div>'+(entry.preview?'<img class="image-ocr-crop" src="'+entry.preview+'" alt="'+(i+1)+'匹目の読み取り部分">':'')+'<label>ポケモン'+field+'</label><p class="small muted image-ocr-note">読取：'+esc(entry.rawName)+'</p><p class="small image-ocr-note" data-image-status="'+group.id+'-'+i+'"></p></div>';
     }).join('');
-    return '<section class="image-ocr-group" data-image-group="'+group.id+'"><div class="between wrap"><h3>画像'+(gi+1)+' <span class="small muted">'+group.entries.length+'匹</span></h3><div class="image-ocr-tools">'+tools+'</div></div><p class="small muted image-ocr-note">'+esc(group.file.name)+'</p><p class="small muted image-ocr-note">読み取り日付：'+esc(group.date||'未読取')+'</p><details><summary><img class="image-ocr-thumb" src="'+group.url+'" alt="画像'+(gi+1)+'の縮小表示"><span class="small">元画像を表示</span></summary><img class="image-ocr-full" src="'+group.url+'" alt="画像'+(gi+1)+'"></details><p class="small image-ocr-note '+(group.status==='error'?'image-ocr-error':'muted')+'">'+esc(group.error||({waiting:'待機中',reading:'読み取り中',done:group.entries.length?'読み取り完了':'候補なし'}[group.status]||''))+'</p>'+(group.status==='error'?'<button type="button" data-group="'+group.id+'" data-retry'+disabled+'>再試行</button>':'')+'<button type="button" data-group="'+group.id+'" data-index="0" data-insert'+disabled+'>先頭に1匹追加</button>'+rows+'</section>';
+    return '<section class="image-ocr-group" data-image-group="'+group.id+'"><div class="between wrap"><h3>画像'+(gi+1)+' <span class="small muted">'+group.entries.length+'匹</span></h3><div class="image-ocr-tools">'+tools+'</div></div><p class="small muted image-ocr-note">'+esc(group.file.name)+'</p><label class="small">画像の日付<input type="date" data-image-date="'+group.id+'" value="'+esc(group.date||'')+'"'+disabled+'></label><details><summary><img class="image-ocr-thumb" src="'+group.url+'" alt="画像'+(gi+1)+'の縮小表示"><span class="small">元画像を表示</span></summary><img class="image-ocr-full" src="'+group.url+'" alt="画像'+(gi+1)+'"></details><p class="small image-ocr-note '+(group.status==='error'?'image-ocr-error':'muted')+'">'+esc(group.error||({waiting:'待機中',reading:'読み取り中',done:group.entries.length?'読み取り完了':'候補なし'}[group.status]||''))+'</p>'+(group.status==='error'?'<button type="button" data-group="'+group.id+'" data-retry'+disabled+'>再試行</button>':'')+'<button type="button" data-group="'+group.id+'" data-index="0" data-insert'+disabled+'>先頭に1匹追加</button>'+rows+'</section>';
   }).join('');
   imageOcrSummary();
 }
 function imageOcrSync(){
   if(!imageOcrBatch||imageOcrBatch.running)return;
+  imageOcrBatch.groups.forEach(g=>{let field=document.querySelector('[data-image-date="'+g.id+'"]');if(field)g.date=field.value});
   imageOcrBatch.groups.forEach(g=>g.entries.forEach((entry,i)=>{
     let input=document.querySelector('[data-image-name="'+g.id+'-'+i+'"]');if(input)entry.name=input.value.trim();
   }));
@@ -77,6 +105,7 @@ function imageOcrSync(){
 }
 function imageOcrSummary(){
   let batch=imageOcrBatch;if(!batch)return;
+  imageOcrRegistration();
   let catalog=getOcrCatalog(),total=0,pending=0;
   batch.groups.forEach(g=>g.entries.forEach((entry,i)=>{
     total++;let name=catalog.exact.get(ocrNameKey(entry.name));if(!name)pending++;
@@ -85,7 +114,10 @@ function imageOcrSummary(){
   }));
   let dates=[...new Set(batch.groups.map(g=>g.date).filter(Boolean))],warnings=[];
   if(dates.length>1)warnings.push('異なる日付の画像があります：'+dates.join('、'));
-  else if(dates[0]&&dates[0]!==batch.target.date)warnings.push('読み取り日付 '+dates[0]+' と追加先の日付が異なります。');
+  else if(dates[0]&&dates[0]!==batch.registrationDate)warnings.push('読み取り日付 '+dates[0]+' と登録日が異なります。');
+  let destination=imageOcrDestination();
+  if(!validPowerDate(batch.registrationDate))warnings.push('登録日を入力してください。');
+  else if(!destination.event)warnings.push('登録日のイベントを選択してください。該当するイベントがなければ先に作成してください。');
   let missing=batch.groups.filter(g=>g.status==='done'&&!g.date).length;
   if(missing)warnings.push('日付を読み取れない画像：'+missing+'枚');
   let failed=batch.groups.filter(g=>g.status==='error').length;
@@ -102,13 +134,13 @@ function imageOcrSummary(){
   document.getElementById('imageOcrSummary').textContent='画像 '+batch.groups.length+'枚 / 合計 '+total+'匹 / 要確認 '+pending+'件';
   document.getElementById('imageOcrWarning').textContent=warnings.join('\n');
   document.getElementById('imageOcrProgress').textContent=batch.progress||'';
-  document.getElementById('imageOcrApply').disabled=batch.running||!total||pending>0||dates.length>1||!!batch.error||!!power.problem||batch.groups.some(g=>g.status!=='done'||!g.entries.length);
+  document.getElementById('imageOcrApply').disabled=batch.running||!total||pending>0||dates.length>1||!validPowerDate(batch.registrationDate)||!destination.event||!!batch.error||!!power.problem||batch.groups.some(g=>g.status!=='done'||!g.entries.length);
 }
 function imageOcrPowerDecision(){
   let batch=imageOcrBatch,candidates=[...new Set(batch.groups.flatMap(g=>g.powerCandidates||[g.drowsyPower]).filter(Number.isFinite))];
   let value=batch.powerManual!=null?parseDrowsyPower(batch.powerManual):candidates.length===1?candidates[0]:null;
   let skip=document.getElementById('imageOcrPowerSkip').checked;
-  let target=batch.target,e=state.events.find(e=>e.id===target.eventId),r=e?.days.find(d=>d.date===target.date)?.researches[target.research];
+  let destination=imageOcrDestination(),r=destination.day?.researches[destination.research];
   let old=parseDrowsyPower(r?.drowsyPower),replace=!skip&&Number.isFinite(old)&&Number.isFinite(value)&&old!==value,problem='';
   if(!skip){
     if(Number.isNaN(value))problem='ねむけパワーは0以上の整数を入力してください。';
@@ -175,23 +207,13 @@ async function imageOcrReadGroup(group,worker,token){
     }
     entries.push(imageOcrResolve(raw,crop.toDataURL('image/png')));crop.width=crop.height=1;
   }
-  let header=imageOcrCanvas(img,Math.round(width*.185),Math.round(height*.09),Math.round(width*.48),Math.round(height*.028),1200);
-  await worker.setParameters({tessedit_pageseg_mode:'7',tessedit_char_whitelist:'0123456789年月日'});
-  let date=null;
-  for(let skew of [.22,.38,0]){
-    let corrected=document.createElement('canvas');corrected.width=header.width+Math.round(header.height*skew);corrected.height=header.height;
-    let ctx=corrected.getContext('2d');ctx.fillStyle='white';ctx.fillRect(0,0,corrected.width,corrected.height);ctx.transform(1,0,skew,1,0,0);ctx.drawImage(imageOcrThreshold(header,55,true),0,0);
-    let dateResult=await worker.recognize(corrected);
-    let match=dateResult.data.text.normalize('NFKC').replace(/\s/g,'').match(/(\d{4})年(\d{1,2})月(\d{1,2})日/);
-    corrected.width=corrected.height=1;
-    if(match){let y=Number(match[1]),m=Number(match[2]),d=Number(match[3]),test=new Date(y,m-1,d);if(y>=2000&&y<=2100&&test.getFullYear()===y&&test.getMonth()===m-1&&test.getDate()===d){date=match;break}}
-  }
-  if(date){let y=Number(date[1]),m=Number(date[2]),d=Number(date[3]),test=new Date(y,m-1,d);if(y<2000||y>2100||test.getFullYear()!==y||test.getMonth()!==m-1||test.getDate()!==d)date=null}
+  await imageOcrLoadPowerReader();
+  let date=await powerOcrReadDate(img,worker,()=>token===imageOcrRun);
   let power={drowsyPower:null,powerIssue:''};
   try{await imageOcrLoadPowerReader();power=await powerOcrRead(img,worker,()=>token===imageOcrRun)}catch(error){power.powerIssue='ねむけパワーを読み取れませんでした。'}
   if(token!==imageOcrRun)throw Error('中止');
-  header.width=header.height=canvas.width=canvas.height=1;img.src='';
-  return{entries,date:date?date[1]+'-'+date[2].padStart(2,'0')+'-'+date[3].padStart(2,'0'):'',...power};
+  canvas.width=canvas.height=1;img.src='';
+  return{entries,date,...power};
 }
 async function imageOcrProcess(groups){
   let batch=imageOcrBatch;if(!batch||batch.running)return;
@@ -236,10 +258,11 @@ function imageOcrApply(){
   imageOcrSync();let batch=imageOcrBatch;if(!batch||document.getElementById('imageOcrApply').disabled)return;
   let e=curEvent(),day=e?.days[activeDay],target=batch.target;
   if(e?.id!==target.eventId||day?.date!==target.date||activeResearch!==target.research){alert('追加先が変わりました。閉じて読み込み直してください。');return}
-  let research=day.researches[activeResearch];
+  let destination=imageOcrDestination();if(!destination.event||!validPowerDate(destination.date))return;
+  let research=destination.day.researches[destination.research];
   if(research.sleepType==='リサーチなし'){alert('追加先が「リサーチなし」です。睡眠タイプを選び直してください。');return}
   let entries=batch.groups.flatMap(g=>g.entries),existing=research.pokemon.reduce((sum,p)=>sum+(Number(p.count)||1),0),dates=[...new Set(batch.groups.map(g=>g.date).filter(Boolean))];
-  let warning=dates[0]&&dates[0]!==target.date?'読み取り日付は '+dates[0]+' です。\n':'';
+  let warning=dates[0]&&dates[0]!==destination.date?'読み取り日付は '+dates[0]+' です。\n':'';
   let power=imageOcrPowerDecision();if(power.problem)return;
   if(!confirm(warning+imageOcrTargetText()+'\n画像 '+batch.groups.length+'枚・'+entries.length+'匹を追加します。現在 '+existing+'匹 → '+(existing+entries.length)+'匹\nねむけパワー：'+(Number.isFinite(power.value)?formatDrowsyPower(power.value):'変更なし')+'\n追加しますか？'))return;
   let catalog=getOcrCatalog(),rows=research.pokemon.map(p=>({...p}));
@@ -247,5 +270,6 @@ function imageOcrApply(){
   let oldRows=research.pokemon,hadPower=Object.hasOwn(research,'drowsyPower'),oldPower=research.drowsyPower;
   research.pokemon=rows;if(Number.isFinite(power.value))research.drowsyPower=power.value;
   try{saveNow()}catch(error){research.pokemon=oldRows;if(hadPower)research.drowsyPower=oldPower;else delete research.drowsyPower;alert('保存できませんでした。データは変更していません。');return}
-  let total=entries.length;imageOcrClose();refreshPokemonInputArea();renderLog();saveNow();ocrStatus.textContent=total+'匹を追加しました。';
+  viewEventId=destination.event.id;activeDay=destination.event.days.indexOf(destination.day);activeResearch=destination.research;
+  let total=entries.length;imageOcrClose();refreshPokemonInputArea();render();saveNow();ocrStatus.textContent=total+'匹を追加しました。';
 }

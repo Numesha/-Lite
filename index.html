@@ -137,7 +137,7 @@ function shortIslandName(island){return islandShortLabels[island]||island}
 function islandPills(name){let islands=pokemonAppearsOnMaster[name]||[];return islands.length?'<div class="row wrap">'+islands.map(i=>'<span class="pill">'+esc(shortIslandName(i))+'</span>').join('')+'</div>':'<p class="small muted">出現島なし</p>'}
 function renderDex(){let q=(dexSearch.value||'').trim(),island=(typeof dexIslandFilter!=='undefined'?dexIslandFilter.value:''),sort=(typeof dexSort!=='undefined'?dexSort.value:'dex'),totals={};try{totals=totalsFor(state.events).pokemon}catch(err){console.error('dex totals',err)}let base=island?(pokemonIslandMaster[island]||[]):masterNames();let names=[...new Set(base)].filter(n=>!q||kana(n).includes(kana(q)));names.sort((a,b)=>sort==='count'?((totals[b]?.total||0)-(totals[a]?.total||0)||((pokemonDexNoMaster[a]||9999)-(pokemonDexNoMaster[b]||9999))):sort==='name'?a.localeCompare(b,'ja'):((pokemonDexNoMaster[a]||9999)-(pokemonDexNoMaster[b]||9999)||a.localeCompare(b,'ja')));let shown=names.slice(0,dexVisibleCount),cards=shown.map(n=>{let p=totals[n]||{total:0,islands:{},events:{},kinds:{normal:0,special:0,legend:0}},open=openDexName===n,no=pokemonDexNoMaster[n]?'No.'+pokemonDexNoMaster[n]:'No.-',type=pokemonTypeMaster[n]||state.pokemonTypes[n]||'',totalLabel='合計 '+p.total;return '<div class="card"><button class="between" style="width:100%;text-align:left" data-dex="'+esc(n)+'"><span><strong>'+esc(n)+'</strong><br><span class="small muted">'+no+' / '+type+'</span></span><span class="pill">'+totalLabel+'</span></button>'+(open?'<div class="detail"><h3>出現島</h3>'+islandPills(n)+'<h3>島別</h3>'+Object.entries(p.islands).map(x=>chartRow(x[0],x[1],p.total)).join('')+'<h3>イベント種類別</h3>'+Object.entries(kindLabels).map(x=>'<div class="'+kindClass[x[0]]+'">'+chartRow(x[1],p.kinds[x[0]]||0,p.total)+'</div>').join('')+'<h3>イベント別</h3><p class="small muted">'+pairs(p.events)+'</p></div>':'')+'</div>'});if(names.length>shown.length)cards.push('<div class="card"><button class="primary" style="width:100%" data-dex-more>もっと表示 '+shown.length+' / '+names.length+'</button></div>');dexList.innerHTML=cards.join('')||'<div class="card small muted">該当するポケモンがありません。</div>'}function eventSpecialTags(e){return ['GSD','NMD'].filter(tag=>e.days.some(d=>(d.tags||[]).includes(tag)))}
 function eventTagStatsKey(eventId,tag){return eventId+'::'+tag}
-function eventTagStatsHtml(e,tag){return '<div class="detail"><h3>'+tag+'集計</h3>'+statsHtml(totalsFor([e],{tags:[tag]}))+'</div>'}function renderEvents(){eventList.innerHTML=state.events.map((e,i)=>{let viewing=curEvent()?.id===e.id,startup=e.id===state.currentEventId,tags=eventSpecialTags(e),tagButtons=tags.map(tag=>{let active=openEventTagStats===eventTagStatsKey(e.id,tag);return '<button class="'+(active?'active':'')+'" data-event-tag-event="'+e.id+'" data-event-tag="'+tag+'">'+tag+'確認</button>'}).join(''),tagStats=tags.map(tag=>openEventTagStats===eventTagStatsKey(e.id,tag)?eventTagStatsHtml(e,tag):'').join('');return '<div class="card '+kindClass[e.kind]+' '+(startup?'current-event':'')+'"><div class="between"><div><div class="row"><span class="dot"></span><strong>'+esc(e.name)+'</strong>'+(viewing?'<span class="pill">表示中</span>':'')+(startup?'<span class="pill">起動時</span>':'')+tags.map(tag=>'<span class="pill">'+tag+'</span>').join('')+'</div><div class="small muted">'+e.date+' / '+esc(e.island)+' / '+kindLabels[e.kind]+'</div></div><div class="row"><button class="icon" data-up="'+i+'" '+(i===0?'disabled':'')+'>↑</button><button class="icon" data-down="'+i+'" '+(i===state.events.length-1?'disabled':'')+'>↓</button></div></div>'+(e.note?'<p class="small">'+esc(e.note)+'</p>':'')+'<div class="row wrap"><button class="'+(viewing?'active':'')+'" data-view="'+e.id+'">表示</button><button class="'+(startup?'active':'')+'" data-current="'+e.id+'">現在に設定</button>'+tagButtons+'<button data-edit="'+e.id+'">編集</button><button class="danger" data-delete="'+e.id+'">削除</button></div>'+tagStats+'</div>'}).join('')||'<div class="card small muted">イベントはまだありません。</div>'}function openDialog(e){dialogTitle.textContent=e?'イベント編集':'イベント作成';eventId.value=e?.id||'';eventName.value=e?.name||'';eventDate.value=e?.date||formatYmd(new Date());eventIsland.value=e?.island||islands[0];eventKind.value=e?.kind||'normal';eventNote.value=e?.note||'';eventDialog.showModal()}
+function eventTagStatsHtml(e,tag){return '<div class="detail"><h3>'+tag+'集計</h3>'+statsHtml(totalsFor([e],{tags:[tag]}))+'</div>'}function renderEvents(){eventList.innerHTML=state.events.map((e,i)=>{let viewing=curEvent()?.id===e.id,startup=e.id===state.currentEventId,tags=eventSpecialTags(e),tagButtons=tags.map(tag=>{let active=openEventTagStats===eventTagStatsKey(e.id,tag);return '<button class="'+(active?'active':'')+'" data-event-tag-event="'+e.id+'" data-event-tag="'+tag+'">'+tag+'確認</button>'}).join(''),tagStats=tags.map(tag=>openEventTagStats===eventTagStatsKey(e.id,tag)?eventTagStatsHtml(e,tag):'').join('');return '<div class="card '+kindClass[e.kind]+' '+(startup?'current-event':'')+'"><div class="between"><div><div class="row"><span class="dot"></span><strong>'+esc(e.name)+'</strong>'+(viewing?'<span class="pill">表示中</span>':'')+(startup?'<span class="pill">起動時</span>':'')+tags.map(tag=>'<span class="pill">'+tag+'</span>').join('')+'</div><div class="small muted">'+e.date+' / '+esc(e.island)+' / '+kindLabels[e.kind]+'</div></div><div class="row"><button class="icon" data-up="'+i+'" '+(i===0?'disabled':'')+'>↑</button><button class="icon" data-down="'+i+'" '+(i===state.events.length-1?'disabled':'')+'>↓</button></div></div>'+(e.note?'<p class="small">'+esc(e.note)+'</p>':'')+'<div class="row wrap"><button class="'+(viewing?'active':'')+'" data-view="'+e.id+'">表示</button><button class="'+(startup?'active':'')+'" data-current="'+e.id+'">現在に設定</button>'+tagButtons+'<button data-edit="'+e.id+'">編集</button><button class="danger" data-delete="'+e.id+'">削除</button></div>'+eventPowerProgressHtml(e)+tagStats+'</div>'}).join('')||'<div class="card small muted">イベントはまだありません。</div>'}function openDialog(e){dialogTitle.textContent=e?'イベント編集':'イベント作成';eventId.value=e?.id||'';eventName.value=e?.name||'';eventDate.value=e?.date||formatYmd(new Date());eventIsland.value=e?.island||islands[0];eventKind.value=e?.kind||'normal';eventNote.value=e?.note||'';eventDialog.showModal()}
 let ocrItems=[],ocrTarget=null,ocrDetectedDates=[];
 let ocrCatalog=null;
 function ocrNameKey(value){return kana(String(value||'').normalize('NFKC').replace(/\s/g,'').replace(/(アローラ|ガラル|ヒスイ|パルデア)のすがた/g,'$1'))}
@@ -242,6 +242,30 @@ function parseDrowsyPower(value){
   let number=Number(text.replace(/,/g,''));
   return Number.isSafeInteger(number)&&number>=0?number:NaN;
 }
+function eventPowerProgress(event){
+  let total=0,registered=0,missing=[];
+  for(let day of event.days||[])for(let [index,r] of (day.researches||[]).entries()){
+    if(r.sleepType==='リサーチなし'||!(r.pokemon||[]).some(p=>Number(p.count)>0))continue;
+    total++;
+    if(Number.isFinite(parseDrowsyPower(r.drowsyPower)))registered++;
+    else missing.push({date:day.date,research:index});
+  }
+  return{total,registered,missing};
+}
+function eventPowerProgressHtml(event){
+  const p=eventPowerProgress(event);
+  if(!p.total)return '<p class="small muted power-progress">ねむけパワー：対象の記録なし</p>';
+  const label='ねむけパワー '+p.registered+' / '+p.total+'回登録済み';
+  if(!p.missing.length)return '<p class="small power-progress">'+label+' · 未登録なし</p>';
+  return '<details class="detail power-progress"><summary class="between wrap"><span class="small">'+label+'</span><strong class="small">未登録 '+p.missing.length+'回 ▾</strong></summary><div class="row wrap" style="margin-top:10px">'+p.missing.map(m=>'<button data-power-open="'+esc(event.id)+'" data-power-date="'+m.date+'" data-power-research="'+m.research+'">'+m.date.slice(5).replace('-','/')+'・'+(m.research+1)+'回目</button>').join('')+'</div></details>';
+}
+document.addEventListener('click',ev=>{
+  let button=ev.target.closest('[data-power-open]');if(!button)return;
+  let event=state.events.find(e=>e.id===button.dataset.powerOpen),index=event?.days.findIndex(d=>d.date===button.dataset.powerDate);
+  if(!event||index<0)return;
+  viewEventId=event.id;activeDay=index;activeResearch=Number(button.dataset.powerResearch);setActiveScreen('log');render();
+  let input=document.getElementById('drowsyPowerInput');input.scrollIntoView({block:'center'});input.focus({preventScroll:true});
+});
 function formatDrowsyPower(value){let n=parseDrowsyPower(value);return Number.isFinite(n)?n.toLocaleString('en-US'):''}
 function validPowerDate(value){
   if(typeof value!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(value))return false;
@@ -267,7 +291,7 @@ document.getElementById('drowsyPowerInput').addEventListener('input',ev=>ev.targ
 let powerToolsPromise=null;
 function loadPowerTools(){
   if(!powerToolsPromise)powerToolsPromise=new Promise((resolve,reject)=>{
-    let script=document.createElement('script');script.src='./power-tools.js?v=20261209';
+    let script=document.createElement('script');script.src='./power-tools.js?v=20261209-date2';
     script.onload=resolve;script.onerror=()=>{powerToolsPromise=null;script.remove();reject(Error('読み込みに失敗しました。'))};document.head.append(script);
   });return powerToolsPromise;
 }
@@ -282,7 +306,7 @@ document.getElementById('powerImportFile').addEventListener('change',async ev=>{
 });
 function ensureScreenshotReader(){
   if(!screenshotReaderPromise)screenshotReaderPromise=new Promise((resolve,reject)=>{
-    let script=document.createElement('script');script.src='./screenshot-ocr.js?v=20261209-power';
+    let script=document.createElement('script');script.src='./screenshot-ocr.js?v=20261209-date2';
     script.onload=resolve;script.onerror=()=>{screenshotReaderPromise=null;script.remove();reject(Error('読み込み失敗'))};document.head.append(script);
   });return screenshotReaderPromise;
 }

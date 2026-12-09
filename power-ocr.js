@@ -59,17 +59,52 @@ async function powerOcrRead(source,worker,isActive=()=>true){
 }
 async function powerOcrReadDate(source,worker,isActive=()=>true){
   const w=source.naturalWidth||source.width,h=source.naturalHeight||source.height;
-  const header=imageOcrCanvas(source,w*.185,h*.09,w*.48,h*.028,1200);
+  // Locate the wide blue date banner before falling back to the original screenshot crop.
+  const scan=document.createElement('canvas');scan.width=Math.min(w,700);scan.height=Math.round(h*scan.width/w);
+  const ctx=scan.getContext('2d',{willReadFrequently:true});ctx.drawImage(source,0,0,scan.width,scan.height);
+  const sw=scan.width,sh=scan.height,p=ctx.getImageData(0,0,sw,sh).data,bands=[];
+  const blue=i=>p[i+2]>150&&p[i+2]>p[i]+45&&p[i+2]>p[i+1]+15&&p[i+1]>70;
+  let start=-1,last=-1;
+  for(let y=0;y<sh*.65;y++){
+    let count=0;
+    for(let x=0;x<sw;x++)if(blue((y*sw+x)*4))count++;
+    if(count>sw*.29){if(start<0)start=y;last=y}
+    else if(start>=0&&y-last>3){bands.push([start,last]);start=-1}
+  }
+  if(start>=0)bands.push([start,last]);
+  const crops=[];
+  for(const [top,bottom] of bands){
+    if(bottom-top<sw*.025||bottom-top>sw*.18)continue;
+    const runs=[];let begin=-1,end=-1;
+    for(let x=0;x<sw;x++){
+      let count=0;for(let y=top;y<=bottom;y++)if(blue((y*sw+x)*4))count++;
+      if(count>(bottom-top)*.22){if(begin<0)begin=x;end=x}
+      else if(begin>=0&&x-end>sw*.018){runs.push([begin,end]);begin=-1}
+    }
+    if(begin>=0)runs.push([begin,end]);
+    runs.sort((a,b)=>(b[1]-b[0])-(a[1]-a[0]));
+    if(!runs.length)continue;const [left,right]=runs[0];
+    if(right-left<sw*.42)continue;
+    const bw=right-left,bh=bottom-top,scale=w/sw;
+    crops.push({left:(left+bw*.19)*scale,top:(top+bh*.15)*scale,width:bw*.79*scale,height:bh*.73*scale});
+  }
+  scan.width=scan.height=1;
+  crops.push({left:w*.185,top:h*.09,width:w*.48,height:h*.028});
   try{
     await worker.setParameters({tessedit_pageseg_mode:'7',tessedit_char_whitelist:'0123456789年月日'});
-    for(const skew of [.22,.38,0]){
-      if(!isActive())throw Error('中止');
-      const corrected=document.createElement('canvas');corrected.width=header.width+Math.round(header.height*skew);corrected.height=header.height;
-      const ctx=corrected.getContext('2d');ctx.fillStyle='white';ctx.fillRect(0,0,corrected.width,corrected.height);ctx.transform(1,0,skew,1,0,0);ctx.drawImage(imageOcrThreshold(header,55,true),0,0);
-      const result=await worker.recognize(corrected);corrected.width=corrected.height=1;
-      const match=result.data.text.normalize('NFKC').replace(/\s/g,'').match(/(\d{4})年(\d{1,2})月(\d{1,2})日/);
-      if(match){const date=match[1]+'-'+match[2].padStart(2,'0')+'-'+match[3].padStart(2,'0');if(validPowerDate(date))return date}
+    for(const crop of crops){
+      const header=imageOcrCanvas(source,crop.left,crop.top,crop.width,crop.height,1200);
+      try{
+        for(const threshold of [55,80])for(const skew of [.22,.38,0]){
+          if(!isActive())throw Error('中止');
+          const corrected=document.createElement('canvas');corrected.width=header.width+Math.round(header.height*skew);corrected.height=header.height;
+          const ctx=corrected.getContext('2d');ctx.fillStyle='white';ctx.fillRect(0,0,corrected.width,corrected.height);ctx.transform(1,0,skew,1,0,0);ctx.drawImage(imageOcrThreshold(header,threshold,true),0,0);
+          const result=await worker.recognize(corrected);corrected.width=corrected.height=1;
+          const match=result.data.text.normalize('NFKC').replace(/\s/g,'').match(/(\d{4})年(\d{1,2})月(\d{1,2})日/);
+          if(match){const date=match[1]+'-'+match[2].padStart(2,'0')+'-'+match[3].padStart(2,'0');if(validPowerDate(date))return date}
+        }
+      }finally{header.width=header.height=1}
     }
     return '';
-  }finally{header.width=header.height=1}
+  }finally{scan.width=scan.height=1}
 }
