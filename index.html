@@ -9,6 +9,7 @@
 <dialog id="ocrDialog"><form class="card grid" id="ocrForm"><h2>読み取り文字の確認</h2><p class="small" id="ocrTargetLabel"></p><label>読み取り文字<textarea id="ocrRawText" rows="6" placeholder="iPhoneで読み取った文字"></textarea></label><button type="button" id="parseOcrText">文字から候補作成</button><div class="row wrap"><span class="pill" id="ocrSummary">合計 0匹 / 要確認 0件</span></div><p class="small" id="ocrWarning"></p><div id="ocrRows" class="grid"></div><datalist id="ocrNameOptions"></datalist><div class="row wrap"><button type="button" class="primary" id="applyOcrRows" disabled>このリサーチに追加</button><button type="button" id="closeOcrDialog">閉じる</button></div></form></dialog>
 <style>#drowsyPowerInput,#imageOcrPower,#powerCaptureValue{font-size:18px;font-variant-numeric:tabular-nums}.power-dialog input,.power-dialog select{min-width:0}</style>
 <style>.rarity-stars{display:grid;grid-template-columns:repeat(5,42px);gap:2px;width:218px;max-width:100%}.rarity-stars button{height:44px;min-height:44px;width:42px;padding:0;border:0;background:transparent;font-size:30px;line-height:1;color:#b5b3aa}.rarity-stars button.filled{color:#bc870a}.rarity-stars button:focus-visible{outline:2px solid var(--brand);outline-offset:-2px;border-radius:4px}.individual-poke{grid-template-columns:minmax(0,1fr) 42px}.individual-poke .rarity-stars{grid-column:1/-1}.individual-delete{grid-column:2;grid-row:1}.rarity-summary{display:flex;flex-wrap:wrap;gap:6px}.rarity-summary .pill{font-variant-numeric:tabular-nums}.rarity-preview{display:block;max-width:100%;height:40px;object-fit:contain;object-position:left}</style>
+<style>.image-ocr-mode{border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin:0;min-width:0}.image-ocr-mode label{margin:6px 0;font-size:12px;justify-content:flex-start}.image-ocr-mode input{width:auto;min-height:auto;flex:none}.image-ocr-mode p{margin:8px 0 0;overflow-wrap:anywhere}.days button{grid-template-rows:auto auto 12px 13px 13px;min-height:100px;padding:12px 2px}.days .day-gap{font-size:9px;line-height:13px;height:13px;color:#a65c00;font-weight:700}.days .day-gap.rarity-gap{color:#9b5d45}.days .day-gap.none{visibility:hidden}.missing-week{border-top:1px solid var(--line);padding-top:8px;margin:8px 0}.missing-week summary{font-size:12px;color:var(--muted)}.missing-week h3{font-size:12px}.missing-event-link{display:block;width:100%;min-height:30px;border:0;border-radius:0;background:transparent;text-align:left;padding:4px 0;color:var(--danger);font-size:12px}.missing-event-link:hover{text-decoration:underline}</style>
 <script>
 const currentLabel=document.getElementById("currentLabel"),themeToggle=document.getElementById("themeToggle"),newEventBtn=document.getElementById("newEventBtn"),currentKindDot=document.getElementById("currentKindDot"),currentEventSelect=document.getElementById("currentEventSelect"),noEvent=document.getElementById("noEvent"),logArea=document.getElementById("logArea"),dayStrip=document.getElementById("dayStrip"),dayTagButtons=document.getElementById("dayTagButtons"),dayNote=document.getElementById("dayNote"),research1=document.getElementById("research1"),research2=document.getElementById("research2"),sleepTypeButtons=document.getElementById("sleepTypeButtons"),pokemonGhost=document.getElementById("pokemonGhost"),pokemonInput=document.getElementById("pokemonInput"),addPokemonBtn=document.getElementById("addPokemonBtn"),screenshotBtn=document.getElementById("screenshotBtn"),pasteOcrBtn=document.getElementById("pasteOcrBtn"),screenshotFile=document.getElementById("screenshotFile"),ocrStatus=document.getElementById("ocrStatus"),suggestions=document.getElementById("suggestions"),openCandidatePicker=document.getElementById("openCandidatePicker"),pokemonCountLabel=document.getElementById("pokemonCountLabel"),pokemonList=document.getElementById("pokemonList"),weeklyStats=document.getElementById("weeklyStats"),bulkFieldSelect=document.getElementById("bulkFieldSelect"),selectFieldBtn=document.getElementById("selectFieldBtn"),clearMultiBtn=document.getElementById("clearMultiBtn"),bulkKindSelect=document.getElementById("bulkKindSelect"),selectKindBtn=document.getElementById("selectKindBtn"),multiEventChoices=document.getElementById("multiEventChoices"),multiStats=document.getElementById("multiStats"),specialGsdBtn=document.getElementById("specialGsdBtn"),specialNmdBtn=document.getElementById("specialNmdBtn"),specialStats=document.getElementById("specialStats"),specialPokemonStats=document.getElementById("specialPokemonStats"),allStats=document.getElementById("allStats"),dexSearch=document.getElementById("dexSearch"),dexSort=document.getElementById("dexSort"),dexIslandFilter=document.getElementById("dexIslandFilter"),dexList=document.getElementById("dexList"),newEventBtn2=document.getElementById("newEventBtn2"),eventList=document.getElementById("eventList"),exportBtn=document.getElementById("exportBtn"),importBtn=document.getElementById("importBtn"),importFile=document.getElementById("importFile"),eventDialog=document.getElementById("eventDialog"),eventForm=document.getElementById("eventForm"),dialogTitle=document.getElementById("dialogTitle"),eventId=document.getElementById("eventId"),eventName=document.getElementById("eventName"),eventDate=document.getElementById("eventDate"),eventIsland=document.getElementById("eventIsland"),eventKind=document.getElementById("eventKind"),eventNote=document.getElementById("eventNote"),closeEventDialog=document.getElementById("closeEventDialog"),candidatePickerDialog=document.getElementById("candidatePickerDialog"),candidatePickerForm=document.getElementById("candidatePickerForm"),candidatePickerSearch=document.getElementById("candidatePickerSearch"),candidatePickerInfo=document.getElementById("candidatePickerInfo"),candidatePickerTotal=document.getElementById("candidatePickerTotal"),candidatePickerList=document.getElementById("candidatePickerList"),closeCandidatePicker=document.getElementById("closeCandidatePicker"),ocrDialog=document.getElementById("ocrDialog"),ocrForm=document.getElementById("ocrForm"),ocrRows=document.getElementById("ocrRows"),ocrRawText=document.getElementById("ocrRawText"),parseOcrText=document.getElementById("parseOcrText"),applyOcrRows=document.getElementById("applyOcrRows"),closeOcrDialog=document.getElementById("closeOcrDialog");
 const islands=["ワカクサ本島","シアンの砂浜","シアンの砂浜EX","トープ洞窟","ウノハナ雪原","ラピスラズリ湖畔","ゴールド旧発電所","アンバー渓谷","ワカクサ本島EX"];
@@ -60,7 +61,7 @@ document.addEventListener('click',ev=>{
     if(!p||!Number.isInteger(slot)||slot<0||slot>=p.count)return;
     let old=p.rarities,had=Object.hasOwn(p,'rarities'),ratings=individualRarities(p);ratings[slot]=ratings[slot]===value?null:validRarity(value);p.rarities=ratings;
     try{saveNow()}catch(error){if(had)p.rarities=old;else delete p.rarities;alert('保存できませんでした。');return}
-    markDataChanged();renderPokes();
+    markDataChanged();renderPokes();renderDayStrip(curEvent());
   }
   if(button.dataset.individualDelete!==undefined){
     let rows=currentPokemonRows(),index=Number(button.dataset.individualDelete),slot=Number(button.dataset.individualSlot),p=rows[index];if(!p||slot<0||slot>=p.count)return;
@@ -107,7 +108,7 @@ function pokemonTotalInState(s){return(s?.events||[]).reduce((a,e)=>a+(e.days||[
 function firstLoggedPositionInEvent(e){if(!e)return{day:0,research:0};normalizeEventDays(e);for(let di=0;di<e.days.length;di++){for(let ri=0;ri<e.days[di].researches.length;ri++){if((e.days[di].researches[ri].pokemon||[]).some(p=>(Number(p.count)||0)>0))return{day:di,research:ri}}}return{day:0,research:0}}
 function firstLoggedPosition(){let events=[...state.events].sort((a,b)=>String(b.date||'').localeCompare(String(a.date||'')));for(let e of events){let pos=firstLoggedPositionInEvent(e);if((e.days?.[pos.day]?.researches?.[pos.research]?.pokemon||[]).some(p=>(Number(p.count)||0)>0))return{eventId:e.id,day:pos.day,research:pos.research}}return{eventId:state.currentEventId||state.events[0]?.id||'',day:0,research:0}}function render(){try{document.documentElement.dataset.theme=state.theme}catch(err){console.error('theme',err)}safeStep('selects',renderSelects);if(activeScreen==='stats')safeStep('stats',renderStats);else if(activeScreen==='dex')safeStep('dex',renderDex);else if(activeScreen==='events')safeStep('events',renderEvents);else if(activeScreen==='log')safeStep('log',renderLog)}
 function renderSelects(){currentEventSelect.innerHTML=state.events.map(e=>'<option value="'+e.id+'">'+esc(e.name)+' / '+esc(e.island)+(e.id===state.currentEventId?'（起動時）':'')+'</option>').join('');let e=curEvent();currentEventSelect.value=e?.id||'';currentLabel.textContent=e?e.name+' - '+e.island:'イベント未設定';currentKindDot.className='dot '+(e?kindClass[e.kind]:'');eventIsland.innerHTML=islands.map(i=>'<option>'+i+'</option>').join('');bulkFieldSelect.innerHTML=islands.map(i=>'<option>'+i+'</option>').join('');if(typeof dexIslandFilter!=='undefined')dexIslandFilter.innerHTML='<option value="">すべて</option>'+islands.map(i=>'<option>'+i+'</option>').join('')}
-function renderLog(){let e=curEvent();noEvent.classList.toggle('hidden',!!e);logArea.classList.toggle('hidden',!e);if(!e)return;normalizeEventDays(e);activeDay=Math.min(activeDay,6);let day=e.days[activeDay];if(!Array.isArray(day.tags))day.tags=[];dayStrip.innerHTML=e.days.map((d,i)=>{let dt=parseYmd(d.date),dateText=dt.getDate()+'日',weekText='('+dt.toLocaleDateString('ja-JP',{weekday:'short'})+')',tag=(d.tags||[])[0]||'',first=!!(d.researches?.[0]?.pokemon||[]).some(p=>(Number(p.count)||0)>0),second=!!(d.researches?.[1]?.pokemon||[]).some(p=>(Number(p.count)||0)>0),loggedClass=first&&second?'logged-both':first?'logged-first':second?'logged-second':'';return '<button class="'+(i===activeDay?'active ':'')+loggedClass+'" data-day="'+i+'"><span>'+dateText+'</span><span>'+weekText+'</span>'+(tag?'<span class="small">'+tag+'</span>':'')+'</button>'}).join('');dayTagButtons.innerHTML=['GSD','NMD'].map(tag=>'<button data-day-tag="'+tag+'" class="'+(day.tags.includes(tag)?'active':'')+'">'+tag+'</button>').join('')+'<button data-day-tag="clear">解除</button>';dayNote.value=day.note||'';research1.classList.toggle('active',activeResearch===0);research2.classList.toggle('active',activeResearch===1);let r=curResearch();sleepTypeButtons.innerHTML=researchSleepTypes.map(t=>'<button data-sleep-type="'+t+'" class="'+(r.sleepType===t?'active':'')+'">'+t+'</button>').join('');renderPokes();renderChoices();renderDrowsyPower()}
+function renderLog(){let e=curEvent();noEvent.classList.toggle('hidden',!!e);logArea.classList.toggle('hidden',!e);if(!e)return;normalizeEventDays(e);activeDay=Math.min(activeDay,6);let day=e.days[activeDay];if(!Array.isArray(day.tags))day.tags=[];renderDayStrip(e);dayTagButtons.innerHTML=['GSD','NMD'].map(tag=>'<button data-day-tag="'+tag+'" class="'+(day.tags.includes(tag)?'active':'')+'">'+tag+'</button>').join('')+'<button data-day-tag="clear">解除</button>';dayNote.value=day.note||'';research1.classList.toggle('active',activeResearch===0);research2.classList.toggle('active',activeResearch===1);let r=curResearch();sleepTypeButtons.innerHTML=researchSleepTypes.map(t=>'<button data-sleep-type="'+t+'" class="'+(r.sleepType===t?'active':'')+'">'+t+'</button>').join('');renderPokes();renderChoices();renderDrowsyPower()}
 function renderChoices(){renderSuggest()}
 function renderSuggest(){let q=(pokemonInput.value||'').trim(),names=q?nameSuggestions(q,6):[];inlineCandidate=names[0]||'';pokemonGhost.textContent=q&&inlineCandidate&&kana(inlineCandidate).startsWith(kana(q))?inlineCandidate:'';suggestions.innerHTML=names.map(n=>'<button data-pick="'+esc(n)+'">'+esc(n)+'</button>').join('')}
 function currentPokemonRows(){let r=curResearch();if(!r)return[];if(!Array.isArray(r.pokemon))r.pokemon=normalizePokemonRows(r.pokemon||r.pokemons||r.pokemonList||r.entries||r.items||[]);return r.pokemon}
@@ -119,7 +120,7 @@ function renderPokes(){
     return ratings.map((rarity,j)=>'<div class="poke-row individual-poke" data-individual="'+i+'-'+j+'"><div class="poke-title"><button class="icon" data-favorite="'+name+'" title="お気に入り" aria-label="'+name+'のお気に入り">'+(fav?'♥':'♡')+'</button><strong>'+name+'</strong><span class="pill">'+type+'</span><span class="small muted">'+(j+1)+'匹目</span></div><button class="icon danger individual-delete" data-individual-delete="'+i+'" data-individual-slot="'+j+'" title="この1匹を削除" aria-label="'+name+'・'+(j+1)+'匹目を削除">×</button>'+rarityStars(rarity,{'rarity-row':i,'rarity-slot':j},p.name+'・'+(j+1)+'匹目')+'</div>').join('');
   }).join('')+'</details>':'<p class="small muted">このリサーチのポケモンは未入力です。</p>';
 }
-function refreshPokemonInputArea(name){pokemonInput.value='';inlineCandidate='';renderSuggest();renderChoices();renderPokes();if(candidatePickerDialog.open)renderPicker();markDataChanged()}
+function refreshPokemonInputArea(name){pokemonInput.value='';inlineCandidate='';renderSuggest();renderChoices();renderPokes();if(candidatePickerDialog.open)renderPicker();renderDayStrip(curEvent());markDataChanged()}
 function addPokemon(raw){let name=bestPokemonName(String(raw||'').trim());if(!name)return;let r=curResearch();if(!r)return;appendPokemonIndividual(r.pokemon,name,null);refreshPokemonInputArea(name)}
 function researchPickCount(name){let r=curResearch();return r?(r.pokemon.find(p=>p.name===name)?.count||0):0}
 function pickerPickButton(n,c=researchPickCount(n)){
@@ -294,12 +295,45 @@ function eventPowerProgress(event){
   return{total,registered,missing};
 }
 function eventPowerProgressHtml(event){
-  const p=eventPowerProgress(event);
-  if(!p.total)return '<p class="small muted power-progress">ねむけパワー：対象の記録なし</p>';
-  const label='ねむけパワー '+p.registered+' / '+p.total+'回登録済み';
-  if(!p.missing.length)return '<p class="small power-progress">'+label+' · 未登録なし</p>';
-  return '<details class="detail power-progress"><summary class="between wrap"><span class="small">'+label+'</span><strong class="small">未登録 '+p.missing.length+'回 ▾</strong></summary><div class="row wrap" style="margin-top:10px">'+p.missing.map(m=>'<button data-power-open="'+esc(event.id)+'" data-power-date="'+m.date+'" data-power-research="'+m.research+'">'+m.date.slice(5).replace('-','/')+'・'+(m.research+1)+'回目</button>').join('')+'</div></details>';
+  const p=eventMissingRecords(event);
+  if(!p.total)return '<p class="small muted power-progress">対象の記録なし</p>';
+  return '<div class="power-progress">'+[['power','ねむけパワー'],['rarity','寝顔レアリティ']].map(([kind,label])=>p[kind].length?'<button class="missing-event-link" data-missing-event="'+esc(event.id)+'" data-missing-kind="'+kind+'">'+label+'：未入力があります</button>':'').join('')+(!p.power.length&&!p.rarity.length?'<p class="small muted">未入力なし</p>':'')+'</div>';
 }
+function researchMissingInfo(research){
+  if(!research||research.sleepType==='リサーチなし')return{hasPokemon:false,power:false,rarity:false};
+  const rows=(research.pokemon||[]).filter(p=>Number(p.count)>0),hasPokemon=rows.length>0;
+  const rarity=rows.some(p=>{let count=Number(p.count),known=(p.rarities||[]).slice(0,count).filter(n=>validRarity(n)!==null).length;return known<count});
+  return{hasPokemon,power:hasPokemon&&!Number.isFinite(parseDrowsyPower(research.drowsyPower)),rarity:hasPokemon&&rarity};
+}
+function eventMissingRecords(event){
+  const result={total:0,power:[],rarity:[]};
+  for(let [dayIndex,day] of (event.days||[]).entries())for(let [researchIndex,research] of (day.researches||[]).entries()){
+    const missing=researchMissingInfo(research);if(missing.hasPokemon)result.total++;
+    for(let kind of ['power','rarity'])if(missing[kind])result[kind].push({date:day.date,day:dayIndex,research:researchIndex});
+  }
+  return result;
+}
+function renderDayStrip(event){
+  if(!event)return;
+  dayStrip.innerHTML=event.days.map((day,i)=>{
+    const date=parseYmd(day.date),first=!!(day.researches?.[0]?.pokemon||[]).some(p=>Number(p.count)>0),second=!!(day.researches?.[1]?.pokemon||[]).some(p=>Number(p.count)>0),logged=first&&second?'logged-both':first?'logged-first':second?'logged-second':'';
+    const info=day.researches.map(researchMissingInfo),power=info.flatMap((m,j)=>m.power?[j+1]:[]),rarity=info.flatMap((m,j)=>m.rarity?[j+1]:[]),tag=(day.tags||[])[0]||'';
+    const title=day.date+(power.length?' / ねむけパワー未入力：'+power.join('・')+'回目':'')+(rarity.length?' / 寝顔レアリティ未入力：'+rarity.join('・')+'回目':'');
+    return '<button data-day="'+i+'" class="'+(i===activeDay?'active ':'')+logged+'" title="'+title+'" aria-label="'+title+'"><span>'+date.getDate()+'日</span><span>('+date.toLocaleDateString('ja-JP',{weekday:'short'})+')</span><span class="small">'+(tag||'&nbsp;')+'</span><span class="day-gap '+(power.length?'':'none')+'" data-gap="power">⚡'+power.join('·')+'</span><span class="day-gap rarity-gap '+(rarity.length?'':'none')+'" data-gap="rarity">☆'+rarity.join('·')+'</span></button>';
+  }).join('');
+  let container=document.getElementById('logMissingInfo');if(!container){container=document.createElement('div');container.id='logMissingInfo';dayStrip.after(container)}
+  const missing=eventMissingRecords(event),open=document.getElementById('missingWeekDetails')?.open;
+  const links=(kind)=>missing[kind].map(m=>'<button data-missing-event="'+esc(event.id)+'" data-missing-kind="'+kind+'" data-missing-day="'+m.day+'" data-missing-research="'+m.research+'">'+m.date.slice(5).replace('-','/')+'・'+(m.research+1)+'回目</button>').join('');
+  container.innerHTML=missing.power.length||missing.rarity.length?'<details class="missing-week" id="missingWeekDetails" '+(open?'open':'')+'><summary>⚡ねむけパワー未入力 '+missing.power.length+'回 / ☆寝顔レアリティ未入力 '+missing.rarity.length+'回 ▾</summary>'+(missing.power.length?'<h3>ねむけパワー未入力</h3><div class="row wrap">'+links('power')+'</div>':'')+(missing.rarity.length?'<h3>寝顔レアリティ未入力</h3><div class="row wrap">'+links('rarity')+'</div>':'')+'</details>':'';
+}
+document.addEventListener('click',ev=>{
+  const button=ev.target.closest('[data-missing-event]');if(!button)return;
+  const event=state.events.find(e=>e.id===button.dataset.missingEvent),kind=button.dataset.missingKind;if(!event||!['power','rarity'].includes(kind))return;
+  const target=button.dataset.missingDay===undefined?eventMissingRecords(event)[kind][0]:{day:Number(button.dataset.missingDay),research:Number(button.dataset.missingResearch)};
+  if(!target||!event.days[target.day]?.researches[target.research])return;
+  viewEventId=event.id;activeDay=target.day;activeResearch=target.research;setActiveScreen('log');render();
+  const element=kind==='power'?document.getElementById('drowsyPowerInput'):pokemonList;element.scrollIntoView({block:'center'});if(kind==='power')element.focus({preventScroll:true});
+});
 document.addEventListener('click',ev=>{
   let button=ev.target.closest('[data-power-open]');if(!button)return;
   let event=state.events.find(e=>e.id===button.dataset.powerOpen),index=event?.days.findIndex(d=>d.date===button.dataset.powerDate);
@@ -325,7 +359,7 @@ document.getElementById('drowsyPowerInput').addEventListener('change',ev=>{
   input.setCustomValidity('');
   let had=Object.hasOwn(r,'drowsyPower'),old=r.drowsyPower;
   if(value===null)delete r.drowsyPower;else r.drowsyPower=value;
-  try{saveNow();renderDrowsyPower()}
+  try{saveNow();renderDrowsyPower();renderDayStrip(curEvent())}
   catch(error){if(had)r.drowsyPower=old;else delete r.drowsyPower;document.getElementById('drowsyPowerStatus').textContent='保存できませんでした。空き容量を確認してください。'}
 });
 document.getElementById('drowsyPowerInput').addEventListener('input',ev=>ev.target.setCustomValidity(''));
@@ -347,7 +381,7 @@ document.getElementById('powerImportFile').addEventListener('change',async ev=>{
 });
 function ensureScreenshotReader(){
   if(!screenshotReaderPromise)screenshotReaderPromise=new Promise((resolve,reject)=>{
-    let script=document.createElement('script');script.src='./screenshot-ocr.js?v=20261209-rarity';
+    let script=document.createElement('script');script.src='./screenshot-ocr.js?v=20261209-reread';
     script.onload=resolve;script.onerror=()=>{screenshotReaderPromise=null;script.remove();reject(Error('読み込み失敗'))};document.head.append(script);
   });return screenshotReaderPromise;
 }

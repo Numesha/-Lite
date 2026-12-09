@@ -27,6 +27,7 @@ function imageOcrCreateDialog(){
   dialog.innerHTML='<form class="card grid"><h2>スクショ読み取りの確認</h2><p class="small" id="imageOcrTarget"></p><p class="small" id="imageOcrProgress" role="status" aria-live="polite"></p><div class="row wrap"><span class="pill" id="imageOcrSummary"></span></div><p class="small image-ocr-error" id="imageOcrWarning"></p><div id="imageOcrGroups"></div><datalist id="imageOcrNames"></datalist><div class="row wrap image-ocr-footer"><button type="button" class="primary" id="imageOcrApply" disabled>このリサーチに追加</button><button type="button" id="imageOcrClose">閉じる</button></div></form>';
   dialog.querySelector('#imageOcrGroups').insertAdjacentHTML('beforebegin','<div class="grid"><label>このリサーチのねむけパワー<input id="imageOcrPower" inputmode="numeric" placeholder="未読取"></label><p class="small muted" id="imageOcrPowerSources"></p><label class="row"><input id="imageOcrPowerSkip" type="checkbox" style="width:auto;min-height:auto">ねむけパワーは登録しない</label><label class="row hidden" id="imageOcrPowerReplaceLabel"><input id="imageOcrPowerReplace" type="checkbox" style="width:auto;min-height:auto">登録済みのねむけパワーを変更する</label></div>');
   dialog.querySelector('#imageOcrTarget').insertAdjacentHTML('afterend','<div class="grid"><label>登録日<input id="imageOcrDate" type="date"></label><label>登録先イベント<select id="imageOcrEvent"></select></label></div>');
+  dialog.querySelector('#imageOcrSummary').parentElement.insertAdjacentHTML('afterend','<fieldset class="image-ocr-mode"><legend>ポケモンの登録方法</legend><label class="row"><input type="radio" name="imageOcrMode" value="add" checked>既存の記録に追加</label><label class="row"><input type="radio" name="imageOcrMode" value="replace">この回のポケモン記録を置き換え</label><p class="small" id="imageOcrModeInfo" role="status"></p></fieldset>');
   dialog.addEventListener('submit',ev=>ev.preventDefault());
   dialog.addEventListener('cancel',ev=>{ev.preventDefault();imageOcrClose()});
   dialog.addEventListener('close',()=>{if(!dialog.open&&imageOcrBatch)imageOcrDispose()});
@@ -86,6 +87,9 @@ function imageOcrRegistration(){
   const key=b.registrationEvent+'|'+date+'|'+(b.powerManual??values.join(','));
   if(b.replaceKey!==undefined&&b.replaceKey!==key)document.getElementById('imageOcrPowerReplace').checked=false;
   b.replaceKey=key;
+  const destinationKey=b.registrationEvent+'|'+date+'|'+b.target.research;
+  if(b.modeDestinationKey!==undefined&&b.modeDestinationKey!==destinationKey)document.querySelector('[name=imageOcrMode][value=add]').checked=true;
+  b.modeDestinationKey=destinationKey;
 }
 function imageOcrRender(){
   let batch=imageOcrBatch;if(!batch)return;
@@ -121,6 +125,11 @@ function imageOcrSummary(){
   if(dates.length>1)warnings.push('異なる日付の画像があります：'+dates.join('、'));
   else if(dates[0]&&dates[0]!==batch.registrationDate)warnings.push('読み取り日付 '+dates[0]+' と登録日が異なります。');
   let destination=imageOcrDestination();
+  const existing=(destination.day?.researches[destination.research]?.pokemon||[]).reduce((sum,p)=>sum+(Number(p.count)||1),0),replace=imageOcrReplaceMode();
+  document.querySelectorAll('[name=imageOcrMode]').forEach(input=>input.disabled=batch.running);
+  const modeInfo=document.getElementById('imageOcrModeInfo');
+  modeInfo.textContent='登録済み '+existing+'匹 → 登録後 '+(replace?total:existing+total)+'匹'+(replace?'（この回のポケモンと星を置き換え）':'（追加）');
+  modeInfo.className='small '+(replace?'image-ocr-error':'muted');
   if(!validPowerDate(batch.registrationDate))warnings.push('登録日を入力してください。');
   else if(!destination.event)warnings.push('登録日のイベントを選択してください。該当するイベントがなければ先に作成してください。');
   let missing=batch.groups.filter(g=>g.status==='done'&&!g.date).length;
@@ -135,7 +144,8 @@ function imageOcrSummary(){
   document.getElementById('imageOcrPowerSources').textContent=batch.groups.map((g,i)=>'画像'+(i+1)+'：'+(Number.isFinite(g.drowsyPower)?formatDrowsyPower(g.drowsyPower):g.powerIssue||'未読取')).join(' / ');
   document.getElementById('imageOcrPowerReplaceLabel').classList.toggle('hidden',!power.replace);
   if(power.problem)warnings.push(power.problem);
-  document.getElementById('imageOcrTarget').textContent='追加先：'+imageOcrTargetText();
+  document.getElementById('imageOcrTarget').textContent='登録先：'+imageOcrTargetText();
+  document.getElementById('imageOcrApply').textContent=replace?'この回を置き換え':'このリサーチに追加';
   document.getElementById('imageOcrSummary').textContent='画像 '+batch.groups.length+'枚 / 合計 '+total+'匹 / 要確認 '+pending+'件';
   document.getElementById('imageOcrWarning').textContent=warnings.join('\n');
   document.getElementById('imageOcrProgress').textContent=batch.progress||'';
@@ -154,6 +164,7 @@ function imageOcrPowerDecision(){
   }
   return{value:skip?null:value,candidates,replace,problem};
 }
+function imageOcrReplaceMode(){return document.querySelector('[name=imageOcrMode]:checked')?.value==='replace'}
 function imageOcrCanvas(source,left,top,width,height,outWidth){
   let canvas=document.createElement('canvas');canvas.width=outWidth;canvas.height=Math.round(height*outWidth/width);
   let ctx=canvas.getContext('2d',{willReadFrequently:true});ctx.imageSmoothingQuality='high';ctx.fillStyle='white';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(source,left,top,width,height,0,0,canvas.width,canvas.height);
@@ -286,6 +297,7 @@ function startScreenshotBatch(files){
   if(imageOcrBatch)imageOcrClose();
   let dialog=imageOcrCreateDialog();
   imageOcrBatch={target:{eventId:e.id,date:e.days[activeDay].date,research:activeResearch},groups:files.map((file,i)=>({id:'img'+i,file,url:URL.createObjectURL(file),date:'',entries:[],status:'waiting',error:''})),running:false,error:'',progress:''};
+  document.querySelector('[name=imageOcrMode][value=add]').checked=true;
   document.getElementById('imageOcrPowerSkip').checked=false;document.getElementById('imageOcrPowerReplace').checked=false;
   document.getElementById('imageOcrNames').innerHTML=sortByDex(pokemonMaster).map(n=>'<option value="'+esc(n)+'"></option>').join('');
   imageOcrRender();dialog.showModal();imageOcrProcess(imageOcrBatch.groups);
@@ -307,12 +319,14 @@ function imageOcrApply(){
   let entries=batch.groups.flatMap(g=>g.entries),existing=research.pokemon.reduce((sum,p)=>sum+(Number(p.count)||1),0),dates=[...new Set(batch.groups.map(g=>g.date).filter(Boolean))];
   let warning=dates[0]&&dates[0]!==destination.date?'読み取り日付は '+dates[0]+' です。\n':'';
   let power=imageOcrPowerDecision();if(power.problem)return;
-  if(!confirm(warning+imageOcrTargetText()+'\n画像 '+batch.groups.length+'枚・'+entries.length+'匹を追加します。現在 '+existing+'匹 → '+(existing+entries.length)+'匹\nねむけパワー：'+(Number.isFinite(power.value)?formatDrowsyPower(power.value):'変更なし')+'\n追加しますか？'))return;
-  let catalog=getOcrCatalog(),rows=research.pokemon.map(p=>({...p,...(Array.isArray(p.rarities)?{rarities:[...p.rarities]}:{})}));
+  const replace=imageOcrReplaceMode(),after=replace?entries.length:existing+entries.length;
+  if(!confirm(warning+imageOcrTargetText()+'\n'+(replace?'この回の既存ポケモンと寝顔レアリティを、画像の内容に置き換えます。':'既存の記録を残して、画像の内容を追加します。')+'\n画像 '+batch.groups.length+'枚・'+entries.length+'匹。現在 '+existing+'匹 → '+after+'匹\nねむけパワー：'+(Number.isFinite(power.value)?formatDrowsyPower(power.value):'変更なし')+'\n'+(replace?'置き換えますか？':'追加しますか？')))return;
+  if(replace&&existing){try{localStorage.setItem(storeKey+'.beforeScreenshotReplace',JSON.stringify(state))}catch(error){alert('置き換え前の予備保存ができなかったため、中止しました。');return}}
+  let catalog=getOcrCatalog(),rows=replace?[]:research.pokemon.map(p=>({...p,...(Array.isArray(p.rarities)?{rarities:[...p.rarities]}:{})}));
   entries.forEach(entry=>appendPokemonIndividual(rows,catalog.exact.get(ocrNameKey(entry.name)),entry.rarity));
   let oldRows=research.pokemon,hadPower=Object.hasOwn(research,'drowsyPower'),oldPower=research.drowsyPower;
   research.pokemon=rows;if(Number.isFinite(power.value))research.drowsyPower=power.value;
   try{saveNow()}catch(error){research.pokemon=oldRows;if(hadPower)research.drowsyPower=oldPower;else delete research.drowsyPower;alert('保存できませんでした。データは変更していません。');return}
   viewEventId=destination.event.id;activeDay=destination.event.days.indexOf(destination.day);activeResearch=destination.research;
-  let total=entries.length;imageOcrClose();refreshPokemonInputArea();render();saveNow();ocrStatus.textContent=total+'匹を追加しました。';
+  let total=entries.length;imageOcrClose();refreshPokemonInputArea();render();ocrStatus.textContent=total+(replace?'匹に置き換えました。':'匹を追加しました。');
 }
