@@ -1,5 +1,12 @@
 const imageOcrAssets=new URL('./ocr/',document.currentScript.src);
 let imageOcrBatch=null,imageOcrWorker=null,imageOcrRun=0,imageOcrRuntime=null;
+let powerReaderPromise=null;
+function imageOcrLoadPowerReader(){
+  if(!powerReaderPromise)powerReaderPromise=new Promise((resolve,reject)=>{
+    let script=document.createElement('script');script.src=new URL('../power-ocr.js?v=20261209',imageOcrAssets).href;
+    script.onload=resolve;script.onerror=()=>{powerReaderPromise=null;script.remove();reject(Error('ねむけパワーの読み取りを準備できませんでした。'))};document.head.append(script);
+  });return powerReaderPromise;
+}
 
 function imageOcrLoadRuntime(){
   if(window.Tesseract)return Promise.resolve(window.Tesseract);
@@ -18,10 +25,14 @@ function imageOcrCreateDialog(){
   document.head.append(style);
   dialog=document.createElement('dialog');dialog.id='imageOcrDialog';
   dialog.innerHTML='<form class="card grid"><h2>スクショ読み取りの確認</h2><p class="small" id="imageOcrTarget"></p><p class="small" id="imageOcrProgress" role="status" aria-live="polite"></p><div class="row wrap"><span class="pill" id="imageOcrSummary"></span></div><p class="small image-ocr-error" id="imageOcrWarning"></p><div id="imageOcrGroups"></div><datalist id="imageOcrNames"></datalist><div class="row wrap image-ocr-footer"><button type="button" class="primary" id="imageOcrApply" disabled>このリサーチに追加</button><button type="button" id="imageOcrClose">閉じる</button></div></form>';
+  dialog.querySelector('#imageOcrGroups').insertAdjacentHTML('beforebegin','<div class="grid"><label>このリサーチのねむけパワー<input id="imageOcrPower" inputmode="numeric" placeholder="未読取"></label><p class="small muted" id="imageOcrPowerSources"></p><label class="row"><input id="imageOcrPowerSkip" type="checkbox" style="width:auto;min-height:auto">ねむけパワーは登録しない</label><label class="row hidden" id="imageOcrPowerReplaceLabel"><input id="imageOcrPowerReplace" type="checkbox" style="width:auto;min-height:auto">登録済みのねむけパワーを変更する</label></div>');
   dialog.addEventListener('submit',ev=>ev.preventDefault());
   dialog.addEventListener('cancel',ev=>{ev.preventDefault();imageOcrClose()});
-  dialog.addEventListener('close',()=>{if(imageOcrBatch)imageOcrDispose()});
-  dialog.addEventListener('input',()=>imageOcrSync());
+  dialog.addEventListener('close',()=>{if(!dialog.open&&imageOcrBatch)imageOcrDispose()});
+  dialog.addEventListener('input',ev=>{
+    if(imageOcrBatch&&ev.target.id==='imageOcrPower'){imageOcrBatch.powerManual=ev.target.value;document.getElementById('imageOcrPowerReplace').checked=false}
+    imageOcrSync();
+  });
   dialog.addEventListener('change',()=>imageOcrSync());
   dialog.addEventListener('click',ev=>{
     let button=ev.target.closest('button');if(!button)return;
@@ -80,11 +91,31 @@ function imageOcrSummary(){
   let failed=batch.groups.filter(g=>g.status==='error').length;
   if(failed)warnings.push('読み取り失敗：'+failed+'枚');
   if(batch.error)warnings.push(batch.error);
+  let power=imageOcrPowerDecision();
+  let input=document.getElementById('imageOcrPower');
+  if(document.activeElement!==input)input.value=batch.powerManual??(power.candidates.length===1?formatDrowsyPower(power.candidates[0]):'');
+  input.disabled=batch.running;
+  document.getElementById('imageOcrPowerSources').textContent=batch.groups.map((g,i)=>'画像'+(i+1)+'：'+(Number.isFinite(g.drowsyPower)?formatDrowsyPower(g.drowsyPower):g.powerIssue||'未読取')).join(' / ');
+  document.getElementById('imageOcrPowerReplaceLabel').classList.toggle('hidden',!power.replace);
+  if(power.problem)warnings.push(power.problem);
   document.getElementById('imageOcrTarget').textContent='追加先：'+imageOcrTargetText();
   document.getElementById('imageOcrSummary').textContent='画像 '+batch.groups.length+'枚 / 合計 '+total+'匹 / 要確認 '+pending+'件';
   document.getElementById('imageOcrWarning').textContent=warnings.join('\n');
   document.getElementById('imageOcrProgress').textContent=batch.progress||'';
-  document.getElementById('imageOcrApply').disabled=batch.running||!total||pending>0||dates.length>1||!!batch.error||batch.groups.some(g=>g.status!=='done'||!g.entries.length);
+  document.getElementById('imageOcrApply').disabled=batch.running||!total||pending>0||dates.length>1||!!batch.error||!!power.problem||batch.groups.some(g=>g.status!=='done'||!g.entries.length);
+}
+function imageOcrPowerDecision(){
+  let batch=imageOcrBatch,candidates=[...new Set(batch.groups.flatMap(g=>g.powerCandidates||[g.drowsyPower]).filter(Number.isFinite))];
+  let value=batch.powerManual!=null?parseDrowsyPower(batch.powerManual):candidates.length===1?candidates[0]:null;
+  let skip=document.getElementById('imageOcrPowerSkip').checked;
+  let target=batch.target,e=state.events.find(e=>e.id===target.eventId),r=e?.days.find(d=>d.date===target.date)?.researches[target.research];
+  let old=parseDrowsyPower(r?.drowsyPower),replace=!skip&&Number.isFinite(old)&&Number.isFinite(value)&&old!==value,problem='';
+  if(!skip){
+    if(Number.isNaN(value))problem='ねむけパワーは0以上の整数を入力してください。';
+    else if(candidates.length>1&&batch.powerManual==null)problem='画像間でねむけパワーが異なります。値を確認するか、登録しないを選んでください。';
+    else if(replace&&!document.getElementById('imageOcrPowerReplace').checked)problem='登録済み：'+formatDrowsyPower(old)+'。変更する場合はチェックしてください。';
+  }
+  return{value:skip?null:value,candidates,replace,problem};
 }
 function imageOcrCanvas(source,left,top,width,height,outWidth){
   let canvas=document.createElement('canvas');canvas.width=outWidth;canvas.height=Math.round(height*outWidth/width);
@@ -156,8 +187,11 @@ async function imageOcrReadGroup(group,worker,token){
     if(match){let y=Number(match[1]),m=Number(match[2]),d=Number(match[3]),test=new Date(y,m-1,d);if(y>=2000&&y<=2100&&test.getFullYear()===y&&test.getMonth()===m-1&&test.getDate()===d){date=match;break}}
   }
   if(date){let y=Number(date[1]),m=Number(date[2]),d=Number(date[3]),test=new Date(y,m-1,d);if(y<2000||y>2100||test.getFullYear()!==y||test.getMonth()!==m-1||test.getDate()!==d)date=null}
+  let power={drowsyPower:null,powerIssue:''};
+  try{await imageOcrLoadPowerReader();power=await powerOcrRead(img,worker,()=>token===imageOcrRun)}catch(error){power.powerIssue='ねむけパワーを読み取れませんでした。'}
+  if(token!==imageOcrRun)throw Error('中止');
   header.width=header.height=canvas.width=canvas.height=1;img.src='';
-  return{entries,date:date?date[1]+'-'+date[2].padStart(2,'0')+'-'+date[3].padStart(2,'0'):''};
+  return{entries,date:date?date[1]+'-'+date[2].padStart(2,'0')+'-'+date[3].padStart(2,'0'):'',...power};
 }
 async function imageOcrProcess(groups){
   let batch=imageOcrBatch;if(!batch||batch.running)return;
@@ -187,6 +221,7 @@ function startScreenshotBatch(files){
   if(imageOcrBatch)imageOcrClose();
   let dialog=imageOcrCreateDialog();
   imageOcrBatch={target:{eventId:e.id,date:e.days[activeDay].date,research:activeResearch},groups:files.map((file,i)=>({id:'img'+i,file,url:URL.createObjectURL(file),date:'',entries:[],status:'waiting',error:''})),running:false,error:'',progress:''};
+  document.getElementById('imageOcrPowerSkip').checked=false;document.getElementById('imageOcrPowerReplace').checked=false;
   document.getElementById('imageOcrNames').innerHTML=sortByDex(pokemonMaster).map(n=>'<option value="'+esc(n)+'"></option>').join('');
   imageOcrRender();dialog.showModal();imageOcrProcess(imageOcrBatch.groups);
 }
@@ -205,8 +240,12 @@ function imageOcrApply(){
   if(research.sleepType==='リサーチなし'){alert('追加先が「リサーチなし」です。睡眠タイプを選び直してください。');return}
   let entries=batch.groups.flatMap(g=>g.entries),existing=research.pokemon.reduce((sum,p)=>sum+(Number(p.count)||1),0),dates=[...new Set(batch.groups.map(g=>g.date).filter(Boolean))];
   let warning=dates[0]&&dates[0]!==target.date?'読み取り日付は '+dates[0]+' です。\n':'';
-  if(!confirm(warning+imageOcrTargetText()+'\n画像 '+batch.groups.length+'枚・'+entries.length+'匹を追加します。現在 '+existing+'匹 → '+(existing+entries.length)+'匹\n追加しますか？'))return;
+  let power=imageOcrPowerDecision();if(power.problem)return;
+  if(!confirm(warning+imageOcrTargetText()+'\n画像 '+batch.groups.length+'枚・'+entries.length+'匹を追加します。現在 '+existing+'匹 → '+(existing+entries.length)+'匹\nねむけパワー：'+(Number.isFinite(power.value)?formatDrowsyPower(power.value):'変更なし')+'\n追加しますか？'))return;
   let catalog=getOcrCatalog(),rows=research.pokemon.map(p=>({...p}));
   entries.forEach(entry=>{let name=catalog.exact.get(ocrNameKey(entry.name)),found=rows.find(p=>p.name===name);if(found)found.count=(Number(found.count)||1)+1;else rows.push({name,count:1,sleepType:state.pokemonTypes[name]||pokemonTypeMaster[name]||'うとうと'})});
-  research.pokemon=rows;let total=entries.length;imageOcrClose();refreshPokemonInputArea();renderLog();saveNow();ocrStatus.textContent=total+'匹を追加しました。';
+  let oldRows=research.pokemon,hadPower=Object.hasOwn(research,'drowsyPower'),oldPower=research.drowsyPower;
+  research.pokemon=rows;if(Number.isFinite(power.value))research.drowsyPower=power.value;
+  try{saveNow()}catch(error){research.pokemon=oldRows;if(hadPower)research.drowsyPower=oldPower;else delete research.drowsyPower;alert('保存できませんでした。データは変更していません。');return}
+  let total=entries.length;imageOcrClose();refreshPokemonInputArea();renderLog();saveNow();ocrStatus.textContent=total+'匹を追加しました。';
 }
