@@ -43,6 +43,11 @@ function imageOcrCreateDialog(){
   });
   dialog.addEventListener('click',ev=>{
     let button=ev.target.closest('button');if(!button)return;
+    if(button.dataset.imageRarity!==undefined&&imageOcrBatch&&!imageOcrBatch.running){
+      imageOcrSync();
+      let [groupId,index]=button.dataset.imageRarity.split(':'),entry=imageOcrBatch.groups.find(g=>g.id===groupId)?.entries[Number(index)],value=Number(button.dataset.rating);
+      if(entry){entry.rarity=entry.rarity===value?null:validRarity(value);imageOcrRender()}return;
+    }
     if(button.id==='imageOcrClose'){imageOcrClose();return}
     if(button.id==='imageOcrApply'){imageOcrApply();return}
     if(!imageOcrBatch||imageOcrBatch.running)return;
@@ -89,7 +94,7 @@ function imageOcrRender(){
     let tools='<button type="button" class="icon" data-group="'+group.id+'" data-move="-1" title="画像を前へ" aria-label="画像を前へ" '+(gi===0?'disabled':disabled)+'>↑</button><button type="button" class="icon" data-group="'+group.id+'" data-move="1" title="画像を後へ" aria-label="画像を後へ" '+(gi===batch.groups.length-1?'disabled':disabled)+'>↓</button><button type="button" class="icon danger" data-group="'+group.id+'" data-remove-image title="画像を除外" aria-label="画像を除外"'+disabled+'>×</button>';
     let rows=group.entries.map((entry,i)=>{
       let field=entry.options.length?'<select data-image-name="'+group.id+'-'+i+'" aria-label="画像'+(gi+1)+'・'+(i+1)+'匹目の姿"'+disabled+'><option value="">選択してください</option>'+entry.options.map(n=>'<option value="'+esc(n)+'" '+(entry.name===n?'selected':'')+'>'+esc(n)+'</option>').join('')+'</select>':'<input list="imageOcrNames" data-image-name="'+group.id+'-'+i+'" value="'+esc(entry.name)+'" placeholder="'+esc(entry.rawName)+'" aria-label="画像'+(gi+1)+'・'+(i+1)+'匹目の名前"'+disabled+'>';
-      return '<div class="image-ocr-entry"><div class="between wrap"><strong>'+(i+1)+'匹目</strong><div class="image-ocr-tools"><button type="button" class="icon" data-group="'+group.id+'" data-index="'+(i+1)+'" data-insert title="この後に1匹追加" aria-label="この後に1匹追加"'+disabled+'>＋</button><button type="button" class="icon danger" data-group="'+group.id+'" data-index="'+i+'" data-remove-entry title="候補を削除" aria-label="候補を削除"'+disabled+'>×</button></div></div>'+(entry.preview?'<img class="image-ocr-crop" src="'+entry.preview+'" alt="'+(i+1)+'匹目の読み取り部分">':'')+'<label>ポケモン'+field+'</label><p class="small muted image-ocr-note">読取：'+esc(entry.rawName)+'</p><p class="small image-ocr-note" data-image-status="'+group.id+'-'+i+'"></p></div>';
+      return '<div class="image-ocr-entry"><div class="between wrap"><strong>'+(i+1)+'匹目</strong><div class="image-ocr-tools"><button type="button" class="icon" data-group="'+group.id+'" data-index="'+(i+1)+'" data-insert title="この後に1匹追加" aria-label="この後に1匹追加"'+disabled+'>＋</button><button type="button" class="icon danger" data-group="'+group.id+'" data-index="'+i+'" data-remove-entry title="候補を削除" aria-label="候補を削除"'+disabled+'>×</button></div></div>'+(entry.preview?'<img class="image-ocr-crop" src="'+entry.preview+'" alt="'+(i+1)+'匹目の読み取り部分">':'')+'<label>ポケモン'+field+'</label><div class="small muted">寝顔レアリティ</div>'+(entry.rarityPreview?'<img class="rarity-preview" src="'+entry.rarityPreview+'" alt="星の読み取り部分">':'')+rarityStars(entry.rarity,{'image-rarity':group.id+':'+i},'画像'+(gi+1)+'・'+(i+1)+'匹目')+'<p class="small muted">'+(validRarity(entry.rarity)?'★'+entry.rarity:'星未入力')+'</p><p class="small muted image-ocr-note">読取：'+esc(entry.rawName)+'</p><p class="small image-ocr-note" data-image-status="'+group.id+'-'+i+'"></p></div>';
     }).join('');
     return '<section class="image-ocr-group" data-image-group="'+group.id+'"><div class="between wrap"><h3>画像'+(gi+1)+' <span class="small muted">'+group.entries.length+'匹</span></h3><div class="image-ocr-tools">'+tools+'</div></div><p class="small muted image-ocr-note">'+esc(group.file.name)+'</p><label class="small">画像の日付<input type="date" data-image-date="'+group.id+'" value="'+esc(group.date||'')+'"'+disabled+'></label><details><summary><img class="image-ocr-thumb" src="'+group.url+'" alt="画像'+(gi+1)+'の縮小表示"><span class="small">元画像を表示</span></summary><img class="image-ocr-full" src="'+group.url+'" alt="画像'+(gi+1)+'"></details><p class="small image-ocr-note '+(group.status==='error'?'image-ocr-error':'muted')+'">'+esc(group.error||({waiting:'待機中',reading:'読み取り中',done:group.entries.length?'読み取り完了':'候補なし'}[group.status]||''))+'</p>'+(group.status==='error'?'<button type="button" data-group="'+group.id+'" data-retry'+disabled+'>再試行</button>':'')+'<button type="button" data-group="'+group.id+'" data-index="0" data-insert'+disabled+'>先頭に1匹追加</button>'+rows+'</section>';
   }).join('');
@@ -161,6 +166,43 @@ function imageOcrThreshold(source,threshold,invert=false){
   for(let i=0;i<pixels.data.length;i+=4){let gray=invert?255-pixels.data[i]:pixels.data[i],value=gray<threshold?0:255;pixels.data[i]=pixels.data[i+1]=pixels.data[i+2]=value}
   ctx.putImageData(pixels,0,0);return canvas;
 }
+function imageOcrReadRarity(img,lineY){
+  const w=img.naturalWidth,h=img.naturalHeight,scale=Math.round(w*.69)/1400,nameY=Math.round(h*.13)+lineY*scale;
+  const left=Math.round(w*.49),top=Math.max(0,Math.round(nameY-w*.13)),cw=Math.round(w*.215),ch=Math.round(w*.105);
+  const canvas=document.createElement('canvas');canvas.width=cw;canvas.height=ch;
+  const ctx=canvas.getContext('2d',{willReadFrequently:true});ctx.drawImage(img,left,top,cw,ch,0,0,cw,ch);
+  const p=ctx.getImageData(0,0,cw,ch).data,mask=new Uint8Array(cw*ch),seen=new Uint8Array(cw*ch),parts=[];
+  for(let i=0;i<mask.length;i++){
+    const j=i*4,r=p[j],g=p[j+1],b=p[j+2];
+    if(r>175&&g>120&&b<190&&r>=g*.96&&g>b*1.13)mask[i]=2;
+    else if(Math.max(r,g,b)-Math.min(r,g,b)<24&&Math.min(r,g,b)>155&&Math.max(r,g,b)<241)mask[i]=1;
+  }
+  for(let start=0;start<mask.length;start++){
+    if(!mask[start]||seen[start])continue;
+    const stack=[start];seen[start]=1;let x0=cw,x1=0,y0=ch,y1=0,gold=0,count=0;
+    while(stack.length){
+      const i=stack.pop(),x=i%cw,y=Math.floor(i/cw);x0=Math.min(x0,x);x1=Math.max(x1,x);y0=Math.min(y0,y);y1=Math.max(y1,y);gold+=mask[i]===2?1:0;count++;
+      for(const n of [x>0?i-1:-1,x<cw-1?i+1:-1,y>0?i-cw:-1,y<ch-1?i+cw:-1])if(n>=0&&mask[n]&&!seen[n]){seen[n]=1;stack.push(n)}
+    }
+    const width=x1-x0+1,height=y1-y0+1;
+    if(width>w*.012&&width<w*.044&&height>w*.014&&height<w*.047&&count/(width*height)>.24)parts.push({x:(x0+x1)/2,y:(y0+y1)/2,x0,x1,y0,y1,gold:gold/count>.45});
+  }
+  let value=null,row=[];
+  for(const part of parts){
+    const group=parts.filter(p=>Math.abs(p.y-part.y)<w*.008).sort((a,b)=>a.x-b.x);
+    if(group.length>=3&&group.length<=5&&group.length>row.length)row=group;
+  }
+  if(row.length>=3&&row[0].x+left>w*.50&&row[0].x+left<w*.54&&row.every(p=>p.x0>0&&p.x1<cw-1&&p.y0>0&&p.y1<ch-1)){
+    const gaps=row.slice(1).map((p,i)=>p.x-row[i].x),step=gaps.reduce((a,b)=>a+b,0)/gaps.length;
+    const n=row.filter(p=>p.gold).length,ordered=row.every((p,i)=>p.gold===(i<n));
+    if(n>=1&&n<=5&&step>w*.027&&step<w*.047&&gaps.every(g=>Math.abs(g-step)<step*.23)&&ordered)value=n;
+  }
+  const minY=row.length?Math.max(0,Math.min(...row.map(p=>p.y0))-5):0,maxY=row.length?Math.min(ch,Math.max(...row.map(p=>p.y1))+6):ch;
+  const previewCanvas=document.createElement('canvas');previewCanvas.width=cw;previewCanvas.height=maxY-minY;
+  previewCanvas.getContext('2d').drawImage(canvas,0,minY,cw,maxY-minY,0,0,cw,maxY-minY);
+  const preview=previewCanvas.toDataURL('image/png');canvas.width=canvas.height=previewCanvas.width=previewCanvas.height=1;
+  return{value,preview};
+}
 function imageOcrResolve(rawName,preview){
   return{...resolveOcrPokemon(rawName),preview};
 }
@@ -205,7 +247,8 @@ async function imageOcrReadGroup(group,worker,token){
       }
       let agreed=[...new Set(retries.filter(Boolean))];if(agreed.length===1)raw=agreed[0];
     }
-    entries.push(imageOcrResolve(raw,crop.toDataURL('image/png')));crop.width=crop.height=1;
+    let rarity=imageOcrReadRarity(img,b.y0);
+    entries.push({...imageOcrResolve(raw,crop.toDataURL('image/png')),rarity:rarity.value,rarityPreview:rarity.preview});crop.width=crop.height=1;
   }
   await imageOcrLoadPowerReader();
   let date=await powerOcrReadDate(img,worker,()=>token===imageOcrRun);
@@ -265,8 +308,8 @@ function imageOcrApply(){
   let warning=dates[0]&&dates[0]!==destination.date?'読み取り日付は '+dates[0]+' です。\n':'';
   let power=imageOcrPowerDecision();if(power.problem)return;
   if(!confirm(warning+imageOcrTargetText()+'\n画像 '+batch.groups.length+'枚・'+entries.length+'匹を追加します。現在 '+existing+'匹 → '+(existing+entries.length)+'匹\nねむけパワー：'+(Number.isFinite(power.value)?formatDrowsyPower(power.value):'変更なし')+'\n追加しますか？'))return;
-  let catalog=getOcrCatalog(),rows=research.pokemon.map(p=>({...p}));
-  entries.forEach(entry=>{let name=catalog.exact.get(ocrNameKey(entry.name)),found=rows.find(p=>p.name===name);if(found)found.count=(Number(found.count)||1)+1;else rows.push({name,count:1,sleepType:state.pokemonTypes[name]||pokemonTypeMaster[name]||'うとうと'})});
+  let catalog=getOcrCatalog(),rows=research.pokemon.map(p=>({...p,...(Array.isArray(p.rarities)?{rarities:[...p.rarities]}:{})}));
+  entries.forEach(entry=>appendPokemonIndividual(rows,catalog.exact.get(ocrNameKey(entry.name)),entry.rarity));
   let oldRows=research.pokemon,hadPower=Object.hasOwn(research,'drowsyPower'),oldPower=research.drowsyPower;
   research.pokemon=rows;if(Number.isFinite(power.value))research.drowsyPower=power.value;
   try{saveNow()}catch(error){research.pokemon=oldRows;if(hadPower)research.drowsyPower=oldPower;else delete research.drowsyPower;alert('保存できませんでした。データは変更していません。');return}
