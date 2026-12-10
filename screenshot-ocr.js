@@ -23,6 +23,7 @@ function imageOcrCreateDialog(){
   let style=document.createElement('style');
   style.textContent=`#imageOcrDialog{width:min(94vw,640px);max-height:92dvh;overflow:auto}#imageOcrDialog .card{margin:0;box-shadow:none}#imageOcrDialog h2{margin:0}.image-ocr-group{border-top:1px solid var(--line);padding-top:12px;min-width:0}.image-ocr-group h3{margin:0;overflow-wrap:anywhere}.image-ocr-group summary{display:flex;align-items:center;gap:10px;margin:8px 0}.image-ocr-thumb{width:64px;height:104px;object-fit:contain;background:white;border:1px solid var(--line)}.image-ocr-full{display:block;max-width:100%;height:auto}.image-ocr-entry{border-top:1px solid var(--line);padding-top:10px;margin-top:10px;min-width:0}.image-ocr-entry label{margin:8px 0}.image-ocr-entry input,.image-ocr-entry select{min-width:0}.image-ocr-crop{display:block;width:100%;height:auto;max-height:80px;object-fit:contain;object-position:left;background:white;margin:8px 0}.image-ocr-note{overflow-wrap:anywhere;margin:6px 0}.image-ocr-tools{display:flex;gap:6px;flex-wrap:wrap}.image-ocr-footer{position:sticky;bottom:-12px;background:var(--panel);padding:10px 0;border-top:1px solid var(--line);z-index:1}.image-ocr-error{color:var(--danger)}#imageOcrProgress,#imageOcrTarget,#imageOcrWarning{overflow-wrap:anywhere;margin:0}#imageOcrGroups{min-width:0}`;
   document.head.append(style);
+  style.textContent+='.image-ocr-choices{display:flex;flex-direction:column;gap:0;max-height:220px;overflow:auto;border:1px solid var(--line);border-radius:6px;margin:4px 0 8px}.image-ocr-choices[hidden]{display:none}.image-ocr-choices button{text-align:left;white-space:normal;overflow-wrap:anywhere;border:0;border-radius:0;border-bottom:1px solid var(--line);min-height:44px;flex-shrink:0}.image-ocr-choices button:last-child{border-bottom:0}';
   dialog=document.createElement('dialog');dialog.id='imageOcrDialog';
   dialog.innerHTML='<form class="card grid"><h2>スクショ読み取りの確認</h2><p class="small" id="imageOcrTarget"></p><p class="small" id="imageOcrProgress" role="status" aria-live="polite"></p><div class="row wrap"><span class="pill" id="imageOcrSummary"></span></div><p class="small image-ocr-error" id="imageOcrWarning"></p><div id="imageOcrGroups"></div><datalist id="imageOcrNames"></datalist><div class="row wrap image-ocr-footer"><button type="button" class="primary" id="imageOcrApply" disabled>このリサーチに追加</button><button type="button" id="imageOcrClose">閉じる</button></div></form>';
   dialog.querySelector('#imageOcrGroups').insertAdjacentHTML('beforebegin','<div class="grid"><label>このリサーチのねむけパワー<input id="imageOcrPower" inputmode="numeric" placeholder="未読取"></label><p class="small muted" id="imageOcrPowerSources"></p><label class="row"><input id="imageOcrPowerSkip" type="checkbox" style="width:auto;min-height:auto">ねむけパワーは登録しない</label><label class="row hidden" id="imageOcrPowerReplaceLabel"><input id="imageOcrPowerReplace" type="checkbox" style="width:auto;min-height:auto">登録済みのねむけパワーを変更する</label></div>');
@@ -31,7 +32,15 @@ function imageOcrCreateDialog(){
   dialog.addEventListener('submit',ev=>ev.preventDefault());
   dialog.addEventListener('cancel',ev=>{ev.preventDefault();imageOcrClose()});
   dialog.addEventListener('close',()=>{if(!dialog.open&&imageOcrBatch)imageOcrDispose()});
+  dialog.addEventListener('focusin',ev=>{if(ev.target.matches('input[data-image-name]'))imageOcrShowChoices(ev.target)});
+  dialog.addEventListener('keydown',ev=>{
+    if(ev.key==='Escape'&&ev.target.closest('.image-ocr-entry')){
+      let choices=ev.target.closest('.image-ocr-entry').querySelector('.image-ocr-choices');
+      if(choices&&!choices.hidden){ev.preventDefault();ev.stopPropagation();choices.hidden=true;ev.target.closest('.image-ocr-entry').querySelector('input[data-image-name]').setAttribute('aria-expanded','false')}
+    }
+  });
   dialog.addEventListener('input',ev=>{
+    if(ev.target.matches('input[data-image-name]'))imageOcrShowChoices(ev.target);
     if(imageOcrBatch&&ev.target.id==='imageOcrPower'){imageOcrBatch.powerManual=ev.target.value;document.getElementById('imageOcrPowerReplace').checked=false}
     if(imageOcrBatch&&ev.target.id==='imageOcrDate'){imageOcrBatch.dateManual=true;imageOcrBatch.registrationDate=ev.target.value;imageOcrBatch.registrationEvent='';document.getElementById('imageOcrPowerReplace').checked=false}
     if(imageOcrBatch&&ev.target.id==='imageOcrEvent'){imageOcrBatch.registrationEvent=ev.target.value;document.getElementById('imageOcrPowerReplace').checked=false}
@@ -43,7 +52,14 @@ function imageOcrCreateDialog(){
     imageOcrSync();
   });
   dialog.addEventListener('click',ev=>{
+    if(!ev.target.closest('.image-ocr-entry'))imageOcrHideChoices();
     let button=ev.target.closest('button');if(!button)return;
+    if(button.dataset.imagePick!==undefined&&imageOcrBatch&&!imageOcrBatch.running){
+      imageOcrSync();
+      let input=document.querySelector('[data-image-name="'+button.dataset.imagePick+'"]');
+      if(input&&getOcrCatalog().exact.has(ocrNameKey(button.dataset.name))){input.value=button.dataset.name;input.focus();imageOcrHideChoices();imageOcrSync()}
+      return;
+    }
     if(button.dataset.imageRarity!==undefined&&imageOcrBatch&&!imageOcrBatch.running){
       imageOcrSync();
       let [groupId,index]=button.dataset.imageRarity.split(':'),entry=imageOcrBatch.groups.find(g=>g.id===groupId)?.entries[Number(index)],value=Number(button.dataset.rating);
@@ -97,12 +113,28 @@ function imageOcrRender(){
   document.getElementById('imageOcrGroups').innerHTML=batch.groups.map((group,gi)=>{
     let tools='<button type="button" class="icon" data-group="'+group.id+'" data-move="-1" title="画像を前へ" aria-label="画像を前へ" '+(gi===0?'disabled':disabled)+'>↑</button><button type="button" class="icon" data-group="'+group.id+'" data-move="1" title="画像を後へ" aria-label="画像を後へ" '+(gi===batch.groups.length-1?'disabled':disabled)+'>↓</button><button type="button" class="icon danger" data-group="'+group.id+'" data-remove-image title="画像を除外" aria-label="画像を除外"'+disabled+'>×</button>';
     let rows=group.entries.map((entry,i)=>{
-      let field=entry.options.length?'<select data-image-name="'+group.id+'-'+i+'" aria-label="画像'+(gi+1)+'・'+(i+1)+'匹目の姿"'+disabled+'><option value="">選択してください</option>'+entry.options.map(n=>'<option value="'+esc(n)+'" '+(entry.name===n?'selected':'')+'>'+esc(n)+'</option>').join('')+'</select>':'<input list="imageOcrNames" data-image-name="'+group.id+'-'+i+'" value="'+esc(entry.name)+'" placeholder="'+esc(entry.rawName)+'" aria-label="画像'+(gi+1)+'・'+(i+1)+'匹目の名前"'+disabled+'>';
+      let field='<input autocomplete="off" data-image-name="'+group.id+'-'+i+'" value="'+esc(entry.name)+'" placeholder="'+esc(entry.rawName)+'" aria-label="画像'+(gi+1)+'・'+(i+1)+'匹目の名前" aria-expanded="false" aria-controls="imageChoices-'+group.id+'-'+i+'"'+disabled+'>';
       return '<div class="image-ocr-entry"><div class="between wrap"><strong>'+(i+1)+'匹目</strong><div class="image-ocr-tools"><button type="button" class="icon" data-group="'+group.id+'" data-index="'+(i+1)+'" data-insert title="この後に1匹追加" aria-label="この後に1匹追加"'+disabled+'>＋</button><button type="button" class="icon danger" data-group="'+group.id+'" data-index="'+i+'" data-remove-entry title="候補を削除" aria-label="候補を削除"'+disabled+'>×</button></div></div>'+(entry.preview?'<img class="image-ocr-crop" src="'+entry.preview+'" alt="'+(i+1)+'匹目の読み取り部分">':'')+'<label>ポケモン'+field+'</label><div class="small muted">寝顔レアリティ</div>'+(entry.rarityPreview?'<img class="rarity-preview" src="'+entry.rarityPreview+'" alt="星の読み取り部分">':'')+rarityStars(entry.rarity,{'image-rarity':group.id+':'+i},'画像'+(gi+1)+'・'+(i+1)+'匹目')+'<p class="small muted">'+(validRarity(entry.rarity)?'★'+entry.rarity:'星未入力')+'</p><p class="small muted image-ocr-note">読取：'+esc(entry.rawName)+'</p><p class="small image-ocr-note" data-image-status="'+group.id+'-'+i+'"></p></div>';
     }).join('');
     return '<section class="image-ocr-group" data-image-group="'+group.id+'"><div class="between wrap"><h3>画像'+(gi+1)+' <span class="small muted">'+group.entries.length+'匹</span></h3><div class="image-ocr-tools">'+tools+'</div></div><p class="small muted image-ocr-note">'+esc(group.file.name)+'</p><label class="small">画像の日付<input type="date" data-image-date="'+group.id+'" value="'+esc(group.date||'')+'"'+disabled+'></label><details><summary><img class="image-ocr-thumb" src="'+group.url+'" alt="画像'+(gi+1)+'の縮小表示"><span class="small">元画像を表示</span></summary><img class="image-ocr-full" src="'+group.url+'" alt="画像'+(gi+1)+'"></details><p class="small image-ocr-note '+(group.status==='error'?'image-ocr-error':'muted')+'">'+esc(group.error||({waiting:'待機中',reading:'読み取り中',done:group.entries.length?'読み取り完了':'候補なし'}[group.status]||''))+'</p>'+(group.status==='error'?'<button type="button" data-group="'+group.id+'" data-retry'+disabled+'>再試行</button>':'')+'<button type="button" data-group="'+group.id+'" data-index="0" data-insert'+disabled+'>先頭に1匹追加</button>'+rows+'</section>';
   }).join('');
+  document.querySelectorAll('#imageOcrGroups input[data-image-name]').forEach(input=>{
+    let choices=document.createElement('div');choices.id=input.getAttribute('aria-controls');choices.className='image-ocr-choices';choices.hidden=true;input.closest('label').after(choices);
+  });
   imageOcrSummary();
+}
+function imageOcrHideChoices(){
+  document.querySelectorAll('#imageOcrGroups .image-ocr-choices').forEach(e=>e.hidden=true);
+  document.querySelectorAll('#imageOcrGroups input[data-image-name]').forEach(e=>e.setAttribute('aria-expanded','false'));
+}
+function imageOcrShowChoices(input){
+  imageOcrHideChoices();
+  if(!imageOcrBatch||imageOcrBatch.running)return;
+  let key=ocrNameKey(input.value),familyKey=key.replace(/[（(][^）)]*[）)]/g,''),choices=document.getElementById(input.getAttribute('aria-controls'));
+  if(!choices||!key)return;
+  let names=sortByDex(pokemonMaster).filter(name=>ocrNameKey(name).includes(key)||(familyKey&&ocrNameKey(name.replace(/（[^）]*）/g,''))===familyKey));
+  choices.innerHTML=names.map(name=>'<button type="button" data-image-pick="'+esc(input.dataset.imageName)+'" data-name="'+esc(name)+'">'+esc(name)+'</button>').join('');
+  choices.hidden=!names.length;input.setAttribute('aria-expanded',String(!!names.length));
 }
 function imageOcrSync(){
   if(!imageOcrBatch||imageOcrBatch.running)return;
