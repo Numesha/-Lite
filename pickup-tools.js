@@ -9,7 +9,8 @@ function pickupConfig(event){
     if(!pokemonMaster.includes(row.name))continue;
     rows.push({name:row.name,level:row.level});seen.add(row.name);
   }
-  return{pokemon:rows,gsdCenter:pickupValidDate(config?.gsdCenter)?config.gsdCenter:''};
+  let status=rows.length?'set':config?.status==='none'?'none':'unknown';
+  return{pokemon:rows,status,gsdCenter:pickupValidDate(config?.gsdCenter)?config.gsdCenter:''};
 }
 function pickupGsdCenters(){
   if(pickupCentersCache?.revision===statsRevision&&pickupCentersCache.events===state.events)return pickupCentersCache.centers;
@@ -44,13 +45,13 @@ function pickupPeriodHtml(center){
 }
 function pickupEventHtml(event){
   let rows=pickupConfig(event).pokemon,centers=pickupPeriodsForEvent(event);
-  if(!rows.length&&!centers.length)return '<p class="small muted pickup-none">PUなし</p>';
+  if(!rows.length&&!centers.length)return '<p class="small muted pickup-none">'+(pickupConfig(event).status==='none'?'PUなし':'PU未確認')+'</p>';
   return '<details class="pickup-summary"><summary>PU：'+(rows.length?rows.length+'種':'')+(rows.length&&centers.length?' / ':'')+(centers.length?'GSD':'')+' <span class="small muted">確認</span></summary><div class="pickup-content">'+pickupRowsHtml(rows)+centers.map(pickupPeriodHtml).join('')+'</div></details>';
 }
 function pickupRenderLog(){
   let event=curEvent(),target=document.getElementById('pickupDayInfo');if(!event||!target)return;
   let date=event.days[activeDay].date,rows=pickupForDate(event,date);
-  target.innerHTML='<summary>この日のPU：'+(rows.length?rows.length+'種 <span class="small muted">確認</span>':'なし')+'</summary>'+(rows.length?'<div class="pickup-content">'+pickupRowsHtml(rows)+'</div>':'');
+  target.innerHTML='<summary>この日のPU：'+(rows.length?rows.length+'種 <span class="small muted">確認</span>':pickupConfig(event).status==='none'?'なし':'未確認')+'</summary>'+(rows.length?'<div class="pickup-content">'+pickupRowsHtml(rows)+'</div>':'');
 }
 function pickupRenderDraft(){
   document.getElementById('pickupRows').innerHTML=pickupDraft.map((p,i)=>'<div class="pickup-edit-row"><span>'+esc(p.name)+'</span><select data-pickup-level="'+i+'" aria-label="'+esc(p.name)+'のPU強度">'+Object.entries(pickupLevels).map(([level,label])=>'<option value="'+level+'" '+(p.level===level?'selected':'')+'>'+label+'</option>').join('')+'</select><button type="button" class="icon danger" data-pickup-remove="'+i+'" title="PUから外す" aria-label="'+esc(p.name)+'をPUから外す">×</button></div>').join('');
@@ -72,14 +73,15 @@ function pickupRenderGsdPreview(){
 }
 function pickupOpenEditor(event){
   let config=pickupConfig(event);pickupDraft=config.pokemon;
-  document.getElementById('pickupNone').checked=!pickupDraft.length;document.getElementById('pickupEnabled').checked=!!pickupDraft.length;
+  document.getElementById('pickupUnknown').checked=config.status==='unknown';document.getElementById('pickupNone').checked=config.status==='none';document.getElementById('pickupEnabled').checked=config.status==='set';
   document.getElementById('pickupControls').hidden=!pickupDraft.length;
   document.getElementById('pickupSearch').value='';document.getElementById('pickupChoices').hidden=true;document.getElementById('pickupChoices').innerHTML='';document.getElementById('pickupAddLevel').value='medium';
   document.getElementById('pickupGsdCenter').value=config.gsdCenter;pickupRenderDraft();pickupRenderGsdPreview();
 }
 function pickupApplyEditor(event){
   let pokemon=document.getElementById('pickupEnabled').checked?pickupDraft.map(p=>({...p})):[],gsdCenter=document.getElementById('pickupGsdCenter').value;
-  if(pokemon.length||gsdCenter)event.pickup={pokemon,gsdCenter};else delete event.pickup;
+  let status=document.getElementById('pickupEnabled').checked?'set':document.getElementById('pickupNone').checked?'none':'unknown';
+  if(status!=='unknown'||gsdCenter)event.pickup={status,pokemon,gsdCenter};else delete event.pickup;
 }
 function pickupValidateEditor(){
   if(document.getElementById('pickupEnabled').checked&&!pickupDraft.length){alert('PUポケモンを選択してください。');return false}
@@ -92,6 +94,7 @@ function pickupInit(){
   document.head.append(style);
   document.getElementById('eventNote').closest('label').insertAdjacentHTML('beforebegin','<fieldset class="pickup-editor"><legend>イベントPU</legend><div class="row wrap"><label class="row"><input id="pickupNone" name="pickupMode" type="radio" checked>PUなし</label><label class="row"><input id="pickupEnabled" name="pickupMode" type="radio">PUあり</label></div><div id="pickupControls" class="grid" hidden><div id="pickupRows"></div><div class="grid two"><label>ポケモン名<input id="pickupSearch" autocomplete="off"></label><label>追加時の強さ<select id="pickupAddLevel"><option value="large">大PU</option><option value="medium" selected>中PU</option><option value="small">小PU</option></select></label></div><div id="pickupChoices" class="pickup-choices" hidden></div></div></fieldset><fieldset class="pickup-editor"><legend>GSD PU</legend><div class="row"><label style="flex:1">2日目（大PU）の日付<input id="pickupGsdCenter" type="date" min="2000-01-02" max="2100-12-30"></label><button type="button" class="icon danger" id="pickupClearGsd" title="このイベントのGSD PU設定を解除" aria-label="このイベントのGSD PU設定を解除">×</button></div><div id="pickupGsdPreview"></div></fieldset>');
   document.getElementById('dayTagButtons').insertAdjacentHTML('afterend','<details id="pickupDayInfo"></details>');
+  document.getElementById('pickupNone').closest('label').insertAdjacentHTML('beforebegin','<label class="row"><input id="pickupUnknown" name="pickupMode" type="radio">未確認</label>');
   document.getElementById('pickupGsdPreview').insertAdjacentHTML('afterend','<div id="pickupGsdLinked"></div>');
   document.getElementById('eventForm').addEventListener('input',ev=>{
     if(ev.target.id==='pickupSearch')pickupSearchNames();
