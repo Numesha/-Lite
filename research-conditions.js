@@ -4,9 +4,10 @@ function encounterMode(event,day){
   let value=day?.encounterMode??event?.encounterMode;
   return Object.hasOwn(encounterModeLabels,value)?value:'unknown';
 }
+function conditionsDefaultIncense(research){if(research&&!Object.hasOwn(research,'pokemonIncense'))research.pokemonIncense={status:'none'}}
 function incenseInfo(research){
   let value=research?.pokemonIncense;
-  return{status:['none','used'].includes(value?.status)?value.status:'unknown',pokemon:typeof value?.pokemon==='string'?value.pokemon:''};
+  return{status:['none','used','unknown'].includes(value?.status)?value.status:!research?.pokemon?.length?'none':'unknown',pokemon:typeof value?.pokemon==='string'?value.pokemon:''};
 }
 function conditionsOpenEditor(event){document.getElementById('eventEncounterMode').value=encounterMode(event)}
 function conditionsApplyEditor(event){
@@ -46,7 +47,7 @@ function conditionsInit(){
     else{
       let status=document.getElementById('incenseStatus').value,pokemon=document.getElementById('incensePokemon').value;
       if(pokemon&&!pokemonIncenseNames.includes(pokemon)&&pokemon!==old?.pokemon){alert('おこうのポケモンを一覧から選択してください。');conditionsRenderLog();return}
-      if(status==='unknown')delete research.pokemonIncense;else research.pokemonIncense={status,...(status==='used'&&pokemon?{pokemon}:{})};
+      research.pokemonIncense={status,...(status==='used'&&pokemon?{pokemon}:{})};
     }
     try{saveNow()}catch(error){if(had)target[key]=old;else delete target[key];alert('保存できませんでした。');conditionsRenderLog();return}
     statsRevision++;statsCache.clear();conditionsRenderLog();

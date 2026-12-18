@@ -357,8 +357,8 @@ function imageOcrApply(){
   let catalog=getOcrCatalog(),rows=replace?[]:research.pokemon.map(p=>({...p,...(Array.isArray(p.rarities)?{rarities:[...p.rarities]}:{})}));
   entries.forEach(entry=>appendPokemonIndividual(rows,catalog.exact.get(ocrNameKey(entry.name)),entry.rarity));
   let oldRows=research.pokemon,hadPower=Object.hasOwn(research,'drowsyPower'),oldPower=research.drowsyPower;
-  research.pokemon=rows;if(Number.isFinite(power.value))research.drowsyPower=power.value;
-  try{saveNow()}catch(error){research.pokemon=oldRows;if(hadPower)research.drowsyPower=oldPower;else delete research.drowsyPower;alert('保存できませんでした。データは変更していません。');return}
+  let hadIncense=Object.hasOwn(research,'pokemonIncense'),oldIncense=research.pokemonIncense;if(!oldRows.length&&rows.length)conditionsDefaultIncense(research);research.pokemon=rows;if(Number.isFinite(power.value))research.drowsyPower=power.value;
+  try{saveNow()}catch(error){if(hadIncense)research.pokemonIncense=oldIncense;else delete research.pokemonIncense;research.pokemon=oldRows;if(hadPower)research.drowsyPower=oldPower;else delete research.drowsyPower;alert('保存できませんでした。データは変更していません。');return}
   viewEventId=destination.event.id;activeDay=destination.event.days.indexOf(destination.day);activeResearch=destination.research;
   let total=entries.length;imageOcrClose();refreshPokemonInputArea();render();ocrStatus.textContent=total+(replace?'匹に置き換えました。':'匹を追加しました。');
 }
