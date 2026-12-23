@@ -10,7 +10,7 @@
 <style>#drowsyPowerInput,#imageOcrPower,#powerCaptureValue{font-size:18px;font-variant-numeric:tabular-nums}.power-dialog input,.power-dialog select{min-width:0}</style>
 <style>.rarity-stars{display:grid;grid-template-columns:repeat(5,42px);gap:2px;width:218px;max-width:100%}.rarity-stars button{height:44px;min-height:44px;width:42px;padding:0;border:0;background:transparent;font-size:30px;line-height:1;color:#b5b3aa}.rarity-stars button.filled{color:#bc870a}.rarity-stars button:focus-visible{outline:2px solid var(--brand);outline-offset:-2px;border-radius:4px}.individual-poke{grid-template-columns:minmax(0,1fr) 42px}.individual-poke .rarity-stars{grid-column:1/-1}.individual-delete{grid-column:2;grid-row:1}.rarity-summary{display:flex;flex-wrap:wrap;gap:6px}.rarity-summary .pill{font-variant-numeric:tabular-nums}.rarity-preview{display:block;max-width:100%;height:40px;object-fit:contain;object-position:left}</style>
 <style>.image-ocr-mode{border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin:0;min-width:0}.image-ocr-mode label{margin:6px 0;font-size:12px;justify-content:flex-start}.image-ocr-mode input{width:auto;min-height:auto;flex:none}.image-ocr-mode p{margin:8px 0 0;overflow-wrap:anywhere}.days button{grid-template-rows:auto auto 12px 13px 13px;min-height:100px;padding:12px 2px}.days .day-gap{font-size:9px;line-height:13px;height:13px;color:#a65c00;font-weight:700}.days .day-gap.rarity-gap{color:#9b5d45}.days .day-gap.none{visibility:hidden}.missing-week{border-top:1px solid var(--line);padding-top:8px;margin:8px 0}.missing-week summary{font-size:12px;color:var(--muted)}.missing-week h3{font-size:12px}.missing-event-link{display:block;width:100%;min-height:30px;border:0;border-radius:0;background:transparent;text-align:left;padding:4px 0;color:var(--danger);font-size:12px}.missing-event-link:hover{text-decoration:underline}</style>
-<link rel="stylesheet" href="./required-power.css?v=20261223"><script src="./required-power-core.js?v=20261223"></script><script src="./required-power-ui.js?v=20261223"></script>
+<link rel="stylesheet" href="./required-power.css?v=20261223-ditto"><script src="./required-power-core.js?v=20261223-ditto"></script><script src="./required-power-ui.js?v=20261223-ditto"></script>
 <script src="./research-conditions.js?v=20261218-readability"></script>
 <style>#screen-stats .rarity-summary{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 14px}#screen-stats .rarity-breakdown[open]{grid-column:1/-1}#screen-stats .rarity-breakdown summary::after{content:'▾';float:right;color:var(--muted)}#screen-stats .rarity-breakdown[open] summary::after{content:'▴'}</style>
 <script src="./pickup-tools.js?v=20261212-conditions"></script>
@@ -40,7 +40,7 @@ function writeState(){let prev=localStorage.getItem(storeKey);try{let old=prev?J
 function save(){clearTimeout(saveTimer);saveTimer=setTimeout(writeState,120)}
 function saveNow(){clearTimeout(saveTimer);writeState()}function markDataChanged(){statsRevision++;statsCache.clear();save()}function statsCacheKey(events,opt={}){let ids=(events||[]).map(e=>e?.id||e?.name||'').join(','),tags=(opt.tags||[]).join(',');return statsRevision+'|'+ids+'|'+(opt.dayFrom??0)+'|'+(opt.dayTo??6)+'|'+tags}
 function weekdayOrder(date){return(parseYmd(date).getDay()+6)%7}
-function normalizePokemonRows(rows){if(!Array.isArray(rows))return[];return rows.map(p=>typeof p==='string'?{name:p,count:1}:p).filter(p=>p&&(p.name||p.pokemon||p.label)).map(p=>{let name=bestPokemonName(p.name||p.pokemon||p.label),count=Number(p.count??p.qty??p.value)||1;return{name,count,sleepType:p.sleepType||p.type||pokemonTypeMaster[name]||'うとうと',...(Array.isArray(p.rarities)?{rarities:individualRarities({...p,count})}:{}),...(Array.isArray(p.powerSources)?{powerSources:RequiredPower.sources({...p,count})}:{})}}).filter(p=>p.name)}
+function normalizePokemonRows(rows){if(!Array.isArray(rows))return[];return rows.map(p=>typeof p==='string'?{name:p,count:1}:p).filter(p=>p&&(p.name||p.pokemon||p.label)).map(p=>{let name=bestPokemonName(p.name||p.pokemon||p.label),count=Number(p.count??p.qty??p.value)||1;return{name,count,sleepType:p.sleepType||p.type||pokemonTypeMaster[name]||'うとうと',...(Array.isArray(p.rarities)?{rarities:individualRarities({...p,count})}:{}),...(Array.isArray(p.powerSources)?{powerSources:RequiredPower.sources({...p,count})}:{}),...(Array.isArray(p.sleepStyleIds)?{sleepStyleIds:RequiredPower.styleIds({...p,count})}:{})}}).filter(p=>p.name)}
 function validRarity(value){return Number.isInteger(value)&&value>=1&&value<=5?value:null}
 function individualRarities(p){let count=Math.max(1,Math.floor(Number(p.count)||1));return Array.from({length:count},(_,i)=>validRarity(p.rarities?.[i]))}
 function rarityStars(value,data,label){
@@ -48,7 +48,7 @@ function rarityStars(value,data,label){
   return '<div class="rarity-stars" role="group" aria-label="'+esc(label)+'の寝顔レアリティ">'+[1,2,3,4,5].map(n=>'<button type="button" class="'+(n<=value?'filled':'')+'"'+attrs+' data-rating="'+n+'" aria-pressed="'+(n===value)+'" aria-label="'+esc(label)+'・星'+n+'" title="星'+n+'">'+(n<=value?'★':'☆')+'</button>').join('')+'</div>';
 }
 function appendPokemonIndividual(rows,name,rarity){
-  let found=rows.find(p=>p.name===name),rating=validRarity(rarity);if(found&&Array.isArray(found.powerSources))found.powerSources=[...RequiredPower.sources(found),null];
+  let found=rows.find(p=>p.name===name),rating=validRarity(rarity);if(found&&Array.isArray(found.powerSources))found.powerSources=[...RequiredPower.sources(found),null];if(found&&Array.isArray(found.sleepStyleIds))found.sleepStyleIds=[...RequiredPower.styleIds(found),null];
   if(found){if(Array.isArray(found.rarities)||rating!==null)found.rarities=[...individualRarities(found),rating];found.count=(Number(found.count)||1)+1}
   else rows.push({name,count:1,sleepType:state.pokemonTypes[name]||pokemonTypeMaster[name]||'うとうと',...(rating!==null?{rarities:[rating]}:{})});
 }
@@ -73,14 +73,14 @@ document.addEventListener('click',ev=>{
   if(button.dataset.rarityRow!==undefined){
     let rows=currentPokemonRows(),p=rows[Number(button.dataset.rarityRow)],slot=Number(button.dataset.raritySlot),value=Number(button.dataset.rating);
     if(!p||!Number.isInteger(slot)||slot<0||slot>=p.count)return;
-    let old=p.rarities,had=Object.hasOwn(p,'rarities'),ratings=individualRarities(p);ratings[slot]=ratings[slot]===value?null:validRarity(value);p.rarities=ratings;
-    try{saveNow()}catch(error){if(had)p.rarities=old;else delete p.rarities;alert('保存できませんでした。');return}
+    let old=p.rarities,oldStyles=p.sleepStyleIds,had=Object.hasOwn(p,'rarities'),ratings=individualRarities(p);ratings[slot]=ratings[slot]===value?null:validRarity(value);p.rarities=ratings;if(Array.isArray(p.sleepStyleIds))p.sleepStyleIds=RequiredPower.styleIds(p);
+    try{saveNow()}catch(error){if(had)p.rarities=old;else delete p.rarities;if(Array.isArray(oldStyles))p.sleepStyleIds=oldStyles;alert('保存できませんでした。');return}
     markDataChanged();renderPokes();renderDayStrip(curEvent());
   }
   if(button.dataset.individualDelete!==undefined){
     let rows=currentPokemonRows(),index=Number(button.dataset.individualDelete),slot=Number(button.dataset.individualSlot),p=rows[index];if(!p||slot<0||slot>=p.count)return;
     let old=rows.map(row=>({...row,...(Array.isArray(row.rarities)?{rarities:[...row.rarities]}:{})}));
-    if(p.count>1){if(Array.isArray(p.powerSources)){let marks=RequiredPower.sources(p);marks.splice(slot,1);p.powerSources=marks}if(Array.isArray(p.rarities)){let ratings=individualRarities(p);ratings.splice(slot,1);p.rarities=ratings}p.count--}else rows.splice(index,1);
+    if(p.count>1){if(Array.isArray(p.sleepStyleIds)){let ids=RequiredPower.styleIds(p);ids.splice(slot,1);p.sleepStyleIds=ids}if(Array.isArray(p.powerSources)){let marks=RequiredPower.sources(p);marks.splice(slot,1);p.powerSources=marks}if(Array.isArray(p.rarities)){let ratings=individualRarities(p);ratings.splice(slot,1);p.rarities=ratings}p.count--}else rows.splice(index,1);
     try{saveNow()}catch(error){curResearch().pokemon=old;alert('保存できませんでした。');return}
     refreshPokemonInputArea(p.name);renderLog();
   }

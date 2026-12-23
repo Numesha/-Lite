@@ -4,7 +4,7 @@ function requiredPowerLoad(){
  if(window.RequiredPowerData)return Promise.resolve();
  if(requiredPowerLoading)return requiredPowerLoading;
  requiredPowerLoading=new Promise((resolve,reject)=>{
-  const script=document.createElement('script');script.src='./required-power-data.js?v=20261223';script.onload=()=>window.RequiredPowerData?resolve():reject(Error('必要パワーデータを確認できませんでした。'));script.onerror=()=>{script.remove();requiredPowerLoading=null;reject(Error('必要パワーデータを読み込めませんでした。'))};document.head.append(script);
+  const script=document.createElement('script');script.src='./required-power-data.js?v=20261223-ditto';script.onload=()=>window.RequiredPowerData?resolve():reject(Error('必要パワーデータを確認できませんでした。'));script.onerror=()=>{script.remove();requiredPowerLoading=null;reject(Error('必要パワーデータを読み込めませんでした。'))};document.head.append(script);
  });return requiredPowerLoading;
 }
 function requiredPowerSummary(result){
@@ -29,6 +29,10 @@ function renderRequiredPower(){
  document.querySelectorAll('#pokemonList [data-individual]').forEach(element=>{
   let[pindex,slot]=element.dataset.individual.split('-').map(Number),row=result.rows.find(r=>r.pindex===pindex&&r.slot===slot);if(!row)return;
   const label=esc(row.name+'・'+(slot+1)+'匹目');
+  if(row.name==='メタモン'&&row.rarity===4){
+   const options=Object.entries(RequiredPowerData.dittoStyles||{}).map(([id,style])=>'<option value="'+esc(id)+'" '+(row.styleId===id?'selected':'')+'>'+esc(style.name)+'</option>').join('');
+   element.insertAdjacentHTML('beforeend','<label class="ditto-sleep-style">★4の寝顔<select data-ditto-row="'+pindex+'" data-ditto-slot="'+slot+'" aria-label="'+label+'の星4寝顔"><option value="">未選択</option>'+options+'</select></label>');
+  }
   element.insertAdjacentHTML('beforeend','<div class="individual-power"><span>必要パワー '+(row.power===null?'不明':(row.estimated?'約 ':'')+row.power.toLocaleString('ja-JP'))+'</span><label>追加枠<select data-power-row="'+pindex+'" data-power-slot="'+slot+'" aria-label="'+label+'の追加枠"><option value="">印なし</option><option value="incense" '+(row.source==='incense'?'selected':'')+'>おこう</option><option value="camp" '+(row.source==='camp'?'selected':'')+'>キャンプ</option></select></label></div>');
  });
 }
@@ -39,10 +43,12 @@ function requiredPowerInit(){
   try{await requiredPowerLoad();renderPokes()}catch(error){if(requiredPowerVisible)document.getElementById('requiredPowerSummary').textContent=error.message}
  });
  document.getElementById('pokemonList').addEventListener('change',ev=>{
-  const field=ev.target;if(field.dataset.powerRow===undefined)return;
-  const rows=currentPokemonRows(),p=rows[Number(field.dataset.powerRow)],slot=Number(field.dataset.powerSlot);if(!p||!Number.isInteger(slot)||slot<0||slot>=p.count)return;
-  const had=Object.hasOwn(p,'powerSources'),old=p.powerSources,marks=RequiredPower.sources(p);marks[slot]=RequiredPower.source(field.value);p.powerSources=marks;
-  try{saveNow()}catch(error){if(had)p.powerSources=old;else delete p.powerSources;alert('保存できませんでした。');renderPokes();return}
+  const field=ev.target,isStyle=field.dataset.dittoRow!==undefined;if(!isStyle&&field.dataset.powerRow===undefined)return;
+  const rows=currentPokemonRows(),p=rows[Number(isStyle?field.dataset.dittoRow:field.dataset.powerRow)],slot=Number(isStyle?field.dataset.dittoSlot:field.dataset.powerSlot);if(!p||!Number.isInteger(slot)||slot<0||slot>=p.count)return;
+  const key=isStyle?'sleepStyleIds':'powerSources',had=Object.hasOwn(p,key),old=p[key],values=isStyle?RequiredPower.styleIds(p):RequiredPower.sources(p);
+  if(isStyle){if(p.name!=='メタモン'||p.rarities?.[slot]!==4||field.value&&!Object.hasOwn(RequiredPowerData.dittoStyles,field.value))return;values[slot]=field.value||null}else values[slot]=RequiredPower.source(field.value);
+  p[key]=values;
+  try{saveNow()}catch(error){if(had)p[key]=old;else delete p[key];alert('保存できませんでした。');renderPokes();return}
   markDataChanged();renderPokes();
  });
  document.addEventListener('change',ev=>{if(ev.target.id==='drowsyPowerInput')renderPokes()});
